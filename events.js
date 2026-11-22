@@ -11,6 +11,7 @@ const stempelbonus = require("./stempelbonus.js");
 const tickets = require("./tickets.js");
 const antibot = require("./antibot.js");
 const berichte = require("./berichte.js");
+const auszahlung = require("./auszahlung.js");
 const syslog = require("./syslog.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
@@ -628,123 +629,6 @@ function montagDieserWoche() {
     const tag = jetzt.getDay(); // 0 = Sonntag
     const diff = (tag === 0 ? -6 : 1 - tag);
     return new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() + diff, 0, 0, 0);
-}
-
-
-async function posteWochenStunden(guild) {
-
-    try {
-
-        if (!config.stempeluhrKanal || !config.stundenTop3Kanal) return;
-        if (config.stempeluhrKanal === "HIER_KANAL_ID_EINTRAGEN" || config.stundenTop3Kanal === "HIER_KANAL_ID_EINTRAGEN") return;
-
-        const quellKanal = await guild.channels.fetch(config.stempeluhrKanal);
-        const zielKanal = await guild.channels.fetch(config.stundenTop3Kanal);
-
-        const heuteString = new Date().toISOString().slice(0, 10);
-        const markerText = `diamond-taxi-wochenstunden-${heuteString}`;
-
-        const letzteNachrichten = await zielKanal.messages.fetch({ limit: 10 });
-        const schonGepostet = letzteNachrichten.some(msg =>
-            msg.author.id === guild.client.user.id &&
-            msg.embeds[0]?.footer?.text === markerText
-        );
-        if (schonGepostet) return;
-
-        const seitWann = montagDieserWoche();
-        const nachrichten = await holeStempelNachrichten(quellKanal, seitWann);
-
-        const minutenProName = {};
-
-        for (const msg of nachrichten) {
-
-            const embed = msg.embeds[0];
-            const info = parseStempelNachricht(embed);
-            if (!info || info.typ !== "aus" || info.arbeitszeitMinuten === null) continue;
-
-            minutenProName[info.name] = (minutenProName[info.name] || 0) + info.arbeitszeitMinuten;
-        }
-
-        const rangliste = Object.entries(minutenProName)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5);
-
-        const bonusListe = stempelbonus.berechne(rangliste);
-        const medaillen = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
-
-        await guild.members.fetch();
-
-        const mitglieder = rangliste.map(([name]) => findeMitgliedNachName(guild, name));
-        const anzeige = rangliste.map(([name], i) => mitglieder[i] ? `<@${mitglieder[i].id}>` : `**${name}**`);
-        const zeit = minuten => `${Math.floor(minuten / 60)}h ${minuten % 60}m`;
-
-        const embed = new EmbedBuilder()
-            .setTitle("⏱️ Top 5 – Meiste Arbeitsstunden diese Woche")
-            .setColor(0x1abc9c)
-            .setDescription(
-                rangliste.length > 0
-                    ? rangliste.map(([, minuten], i) =>
-                        `${medaillen[i]} ${anzeige[i]} – ${zeit(minuten)} → Sonderzahlung **${formatBetrag(bonusListe[i])}**`
-                    ).join("\n")
-                    : "Diese Woche wurden noch keine Schichten beendet."
-            )
-            .setFooter({ text: markerText })
-            .setTimestamp();
-
-        await zielKanal.send({ embeds: [embed] });
-
-        if (rangliste.length === 0) return;
-
-        // Auszahlungsliste im Sonderzahlungs-Kanal
-        const sonderKanalId = config.fahrtenbuch && config.fahrtenbuch.sonderzahlungKanal;
-
-        if (sonderKanalId && sonderKanalId !== "HIER_KANAL_ID_EINTRAGEN") {
-
-            try {
-
-                const sonderKanal = await guild.channels.fetch(sonderKanalId);
-                const gesamt = bonusListe.reduce((a, b) => a + b, 0);
-
-                await sonderKanal.send({
-                    embeds: [
-                        new EmbedBuilder()
-                            .setTitle("💸 Sonderzahlung – Stempeluhr Top 5")
-                            .setColor(0xf1c40f)
-                            .setDescription(
-                                rangliste.map(([, minuten], i) =>
-                                    `${medaillen[i]} ${anzeige[i]} – ${zeit(minuten)} → **${formatBetrag(bonusListe[i])}**`
-                                ).join("\n") +
-                                `\n\n**Gesamt auszuzahlen:** ${formatBetrag(gesamt)}`
-                            )
-                            .setFooter({ text: `diamond-taxi-stempelbonus-${heuteString}` })
-                            .setTimestamp()
-                    ]
-                });
-
-            } catch (error) {
-                console.error("Stempeluhr-Bonus-Liste fehlgeschlagen:", error.message);
-            }
-        }
-
-        // DM an alle Platzierten
-        for (let i = 0; i < rangliste.length; i++) {
-
-            if (!mitglieder[i]) continue;
-
-            try {
-                await mitglieder[i].send(
-                    `🏆 **Sonderzahlung – Stempeluhr**\n` +
-                    `Du warst diese Woche auf **Platz ${i + 1}** mit **${zeit(rangliste[i][1])}** Arbeitszeit.\n` +
-                    `Dafür erhältst du eine Sonderzahlung von **${formatBetrag(bonusListe[i])}**. Danke für deinen Einsatz! 💎`
-                );
-            } catch (error) {
-                console.error(`Sonderzahlungs-DM an ${rangliste[i][0]} fehlgeschlagen:`, error.message);
-            }
-        }
-
-    } catch (error) {
-        console.error("Wochen-Stunden-Auswertung fehlgeschlagen:", error.message);
-    }
 }
 
 
@@ -1681,12 +1565,12 @@ const handleInteraction = async (interaction) => {
 handleInteraction.pruefeGeburtstage = pruefeGeburtstage;
 handleInteraction.bereinigeAbmeldungen = bereinigeAbmeldungen;
 handleInteraction.posteTagesZitat = posteTagesZitat;
-handleInteraction.posteWochenStunden = posteWochenStunden;
 handleInteraction.posteNachtstunden = posteNachtstunden;
 handleInteraction.posteFahrtenRechnung = fahrtenbuch.posteWochenRechnung;
 handleInteraction.sendeSanktionsErinnerungen = sanktionen.sendeFristErinnerungen;
 
 const berichtHelfer = { holeStempelNachrichten, parseStempelNachricht, findeMitgliedNachName, montagDieserWoche };
+handleInteraction.posteAuszahlung = guild => auszahlung.posteAuszahlung(guild, berichtHelfer);
 handleInteraction.posteWochenbericht = guild => berichte.posteWochenbericht(guild, berichtHelfer);
 handleInteraction.posteFahrerDerWoche = guild => berichte.posteFahrerDerWoche(guild, berichtHelfer);
 

@@ -1,15 +1,13 @@
 const config = require("./config.js");
 
-// Bonus nach eigenen Wochenstunden (gilt für Platz 1-3)
+// Bonus nach eigenen Wochenstunden (gilt für Platz 1-3):
+// je volle 10 Stunden 100.000 $ (ab 10 Std.), maximal 1.000.000 $
 function bonusFuerMinuten(minuten) {
 
-    const stunden = minuten / 60;
+    const c = config.stempelBonus;
+    const schritte = Math.floor(minuten / (c.schrittStunden * 60));
 
-    for (const stufe of config.stempelBonus.stufen) {
-        if (stunden >= stufe.abStunden) return stufe.betrag;
-    }
-
-    return config.stempelBonus.minimum;
+    return Math.min(schritte * c.betragProSchritt, c.maximum);
 }
 
 

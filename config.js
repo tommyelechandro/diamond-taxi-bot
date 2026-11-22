@@ -108,22 +108,23 @@ module.exports = {
 
 
     // ======================
-    // Wöchentlicher Stempeluhr-Bonus (Top 5, Sonntag 20 Uhr)
+    // Wöchentlicher Stempeluhr-Bonus (Top 5, Sonntag 15 Uhr)
     // ======================
     stempelBonus: {
-        stufen: [                       // Platz 1-3: Bonus nach eigenen Wochenstunden (absteigend sortiert!)
-            { abStunden: 100, betrag: 1000000 },
-            { abStunden: 80, betrag: 700000 },
-            { abStunden: 60, betrag: 500000 },
-            { abStunden: 40, betrag: 300000 },
-            { abStunden: 20, betrag: 150000 }
-        ],
-        minimum: 50000,                 // unter der letzten Stufe
+        schrittStunden: 10,             // Platz 1-3: je volle 10 Stunden ...
+        betragProSchritt: 100000,       // ... 100.000 $ (unter 10 Std. gibt es nichts)
+        maximum: 1000000,               // Obergrenze
         platz45Basis: 50000,            // Platz 4 und 5
         nahMinuten: 15,                 // höchstens so viele Minuten hinter dem Platz davor ...
         nahBetrag: 100000,              // ... = 100.000 $
         sehrNahMinuten: 10,             // höchstens so viele Minuten hinter Platz 3 ...
         sehrNahAnteil: 0.9              // ... = 90 % vom Bonus von Platz 3
+    },
+
+
+    // Wöchentliche Auszahlung (Sonntag 15 Uhr)
+    auszahlung: {
+        nachtSatzPro30Min: 25000        // Nachtschicht-Zuschlag (01-07 Uhr) pro angefangene 30 Minuten
     },
 
 

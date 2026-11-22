@@ -126,9 +126,8 @@ client.once("ready", async () => {
                 await handleEvents.posteNachtstunden(guild);
             }
 
-            // nur sonntags 20 Uhr: Top 5 der Woche inkl. Sonderzahlung
+            // nur sonntags 20 Uhr: Fahrer der Woche + Wochenbericht
             if (wochentag === 0 && stunde === 20) {
-                if (handleEvents.posteWochenStunden) await handleEvents.posteWochenStunden(guild);
                 if (handleEvents.posteFahrerDerWoche) await handleEvents.posteFahrerDerWoche(guild);
                 if (handleEvents.posteWochenbericht) await handleEvents.posteWochenbericht(guild);
             }
@@ -136,18 +135,51 @@ client.once("ready", async () => {
             console.error("Stempeluhr-Check fehlgeschlagen:", error.message);
         }
 
-        try {
-            // nur sonntags 15 Uhr: Fahrtenbuch-Rechnung (offene Beträge)
-            if (wochentag === 0 && stunde === 15 && handleEvents.posteFahrtenRechnung) {
-                await handleEvents.posteFahrtenRechnung(guild);
-            }
-        } catch (error) {
-            console.error("Fahrtenbuch-Rechnung fehlgeschlagen:", error.message);
-        }
     };
 
     periodischerCheck();
     setInterval(periodischerCheck, 15 * 60 * 1000);
+
+
+    // Sonntag 15:00 Uhr (deutsche Zeit): komplette Wochen-Auszahlung (Stunden-Sonderzahlung,
+    // Fahrtenbuch-Bonus, Nachtschicht). Wird jede Minute geprüft, damit sie pünktlich um 15 Uhr kommt.
+    let auszahlungTag = null;
+    let auszahlungErledigt = false;
+    let auszahlungVersuche = 0;
+    let auszahlungLaeuft = false;
+
+    const auszahlungCheck = async () => {
+
+        const jetzt = new Date();
+        if (jetzt.getDay() !== 0 || jetzt.getHours() !== 15) return;
+
+        const guild = client.guilds.cache.get(config.serverId);
+        if (!guild || !handleEvents.posteAuszahlung) return;
+
+        const heute = jetzt.toDateString();
+
+        if (auszahlungTag !== heute) {
+            auszahlungTag = heute;
+            auszahlungErledigt = false;
+            auszahlungVersuche = 0;
+        }
+
+        if (auszahlungErledigt || auszahlungLaeuft || auszahlungVersuche >= 5) return;
+
+        auszahlungLaeuft = true;
+        auszahlungVersuche++;
+
+        try {
+            auszahlungErledigt = await handleEvents.posteAuszahlung(guild);
+        } catch (error) {
+            console.error("Auszahlungs-Check fehlgeschlagen:", error.message);
+        } finally {
+            auszahlungLaeuft = false;
+        }
+    };
+
+    auszahlungCheck();
+    setInterval(auszahlungCheck, 60 * 1000);
 
 
     // Alle 5 Minuten: Erinnerungen für Bewerbungsgespräche (30 Min vorher)
