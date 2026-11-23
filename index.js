@@ -4,6 +4,7 @@ process.env.TZ = "Europe/Berlin";
 const { 
     Client, 
     GatewayIntentBits, 
+    Partials,
     REST, 
     Routes 
 } = require("discord.js");
@@ -22,8 +23,11 @@ const client = new Client({
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildMessages,
-        GatewayIntentBits.MessageContent
-    ]
+        GatewayIntentBits.MessageContent,
+        GatewayIntentBits.DirectMessages      // Kummerkasten-Chat per DM
+    ],
+
+    partials: [Partials.Channel]
 
 });
 
@@ -31,6 +35,22 @@ const client = new Client({
 const rest = new REST({ version: "10" })
     .setToken(process.env.TOKEN);
 
+
+
+// "/personalakte" ist ein einmaliger Befehl: nach dem Akten-Start wird er nicht mehr registriert
+async function befehleFuerServer() {
+
+    let gestartet = false;
+
+    try {
+        const guild = client.guilds.cache.get(config.serverId);
+        gestartet = guild ? await require("./akten.js").istGestartet(guild) : false;
+    } catch (error) {
+        console.error("Akten-Status konnte nicht geprüft werden:", error.message);
+    }
+
+    return commands.filter(c => !(gestartet && c.name === "personalakte"));
+}
 
 
 client.once("ready", async () => {
@@ -50,7 +70,7 @@ client.once("ready", async () => {
                 client.user.id,
                 config.serverId
             ),
-            { body: commands }
+            { body: await befehleFuerServer() }
         );
 
         console.log("Slash-Befehle wurden registriert (alte globale Duplikate entfernt)!");

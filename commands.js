@@ -258,6 +258,56 @@ module.exports = [
 
 
     new SlashCommandBuilder()
+        .setName("personalakte")
+        .setDescription("Einmaliger Akten-Start: legt Akten für alle Mitarbeiter an (nur Leitungsebene)")
+        .addSubcommand(sub => sub.setName("start").setDescription("Liest den Server aus und erstellt alle Personalakten")),
+
+
+    new SlashCommandBuilder()
+        .setName("eintrag")
+        .setDescription("Schreibt einen Eintrag in die Personalakte (nur Leitungsebene)")
+        .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
+        .addStringOption(o => o.setName("text").setDescription("Was soll eingetragen werden? (z. B. Verwarnung)").setRequired(true).setMaxLength(3500)),
+
+
+    new SlashCommandBuilder()
+        .setName("freigeben")
+        .setDescription("Schickt dem Mitarbeiter seine komplette Personalakte per DM (nur Leitungsebene)")
+        .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true)),
+
+
+    new SlashCommandBuilder()
+        .setName("self-info")
+        .setDescription("Deine persönliche Übersicht: Stunden, Fahrten, Einnahmen, Strikes, Sanktionen"),
+
+
+    new SlashCommandBuilder()
+        .setName("auszahlung")
+        .setDescription("Wochen-Auszahlung bestätigen (nur Leitungsebene)")
+        .addSubcommand(sub =>
+            sub
+                .setName("bezahlt")
+                .setDescription("Stunden-Sonderzahlung / Nachtschicht als bezahlt markieren (Fahrten: /fahrtenbuch bezahlt)")
+                .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
+                .addStringOption(o => o
+                    .setName("art")
+                    .setDescription("Was wurde bezahlt?")
+                    .setRequired(true)
+                    .addChoices(
+                        { name: "Stunden-Sonderzahlung", value: "stunden" },
+                        { name: "Nachtschicht", value: "nacht" },
+                        { name: "Beides (Stunden + Nachtschicht)", value: "beides" }
+                    ))
+        ),
+
+
+    new SlashCommandBuilder()
+        .setName("kummerkasten")
+        .setDescription("Kummerkasten (nur Leitungsebene)")
+        .addSubcommand(sub => sub.setName("senden").setDescription("Kummerkasten-Panel mit Button in diesen Kanal senden")),
+
+
+    new SlashCommandBuilder()
         .setName("antibot")
         .setDescription("Anti-Bot-Kanal (nur Leitungsebene)")
         .addSubcommand(sub => sub.setName("senden").setDescription("Warn-Nachricht in den Anti-Bot-Kanal senden"))

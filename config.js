@@ -100,7 +100,7 @@ module.exports = {
         logKanal: "1572342391820783667",           // hier landet jede Fahrt (dient gleichzeitig als Speicher!)
         sonderzahlungKanal: "1572342480123461874", // Sonntag 15 Uhr: Rechnung, Sonntag 20 Uhr: Stempeluhr-Bonus
 
-        bonus: { taxi: 3500, tour: 5000, limousine: 0, bus: 0 },   // Bonus pro Fahrt in $
+        bonus: { min: 1000, max: 3000, schritt: 10, arten: ["taxi", "tour"] },   // Zufalls-Bonus pro Fahrt (fair verteilt), Limousine/Bus = 0
         limoRichtpreise: { "30": 150000, "60": 250000 },           // Richtpreise Limousine
         abgabeAnteil: 0.85,                                        // 85 % der Limousinen-Einnahmen gehen an die Firma
         loeschFensterStunden: 8                                    // Fahrten dürfen nur so lange gelöscht werden
@@ -131,8 +131,21 @@ module.exports = {
     // ======================
     // Strike-System
     // ======================
+    // Personalakten: pro Mitarbeiter ein privater Kanal (nur Leitungsebene)
+    akten: {
+        kategorie: "1574170322360471643",      // aktive Personalakten
+        geschlossen: "1574170393743331348"     // geschlossene Akten (gekündigte Mitarbeiter)
+    },
+
+    // Kummerkasten: anonymes / namentliches Anliegen an Tommy
+    kummerkasten: {
+        tommyId: "1029767140561129522",
+        kategorie: "1574174914158526636",      // Fall-Kanäle werden hier erstellt (nur Tommy sieht sie)
+        logKanal: ""                           // optional: Kanal-ID für die Protokolle. Leer = Bot nutzt/erstellt "kummerkasten-logs" in der Kategorie
+    },
+
     maxStrikes: 3,          // bei diesem Stand: automatische Kündigung
-    strikeAblaufTage: 30,   // Strikes laufen ab; so lange zählen auch frühere Verstöße für die Stufe
+    strikeAblaufTage: 14,   // Strikes laufen ab; so lange zählen auch frühere Verstöße für die Stufe
 
 
     // Sanktionskatalog

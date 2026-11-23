@@ -322,8 +322,8 @@ function baueHauptPanel() {
         .setColor(0x1abc9c)
         .setDescription(
             "Trage hier jede Fahrt ein, die du gefahren hast.\n\n" +
-            `🚕 **Taxifahrt:** ${formatBetrag(fb.bonus.taxi)} Bonus\n` +
-            `🗺️ **Tour:** ${formatBetrag(fb.bonus.tour)} Bonus\n` +
+            `🚕 **Taxifahrt:** Zufalls-Bonus ${formatBetrag(fb.bonus.min)} – ${formatBetrag(fb.bonus.max)} (fair verteilt)\n` +
+            `🗺️ **Tour:** Zufalls-Bonus ${formatBetrag(fb.bonus.min)} – ${formatBetrag(fb.bonus.max)} (fair verteilt)\n` +
             `🎩 **Limousine:** kein Bonus – ${anteilProzent()} % des Preises gehen an die Firma, ${100 - anteilProzent()} % darfst du behalten\n` +
             `🚌 **Bus:** kein Bonus\n\n` +
             `🟢 = bezahlt · ⚪ = noch offen\n` +
@@ -408,6 +408,68 @@ function baueModal(art, dauerKey) {
 }
 
 
+// ======================================================
+// FAIRER ZUFALLS-BONUS
+// Werte 1000..3000 in 10er-Schritten, in 10 Blöcke (Dezile) geteilt.
+// Pro 10 Fahrten kommt aus jedem Block genau ein Wert -> keine Serien
+// hoher Werte, Durchschnitt ~2000. Bereits gezogene Werte werden erst
+// wiederholt, wenn der Block aufgebraucht ist -> alle Zahlen kommen dran.
+// Der Zustand wird aus der Fahrten-Historie der Person rekonstruiert.
+// ======================================================
+const BONUS_BLOECKE = 10;
+
+function bonusWerte() {
+    const w = [];
+    for (let v = fb.bonus.min; v <= fb.bonus.max; v += fb.bonus.schritt) w.push(v);
+    return w;
+}
+
+function blockVon(wert, werte) {
+    const i = werte.indexOf(wert);
+    if (i < 0) return -1;
+    for (let b = 0; b < BONUS_BLOECKE; b++) {
+        if (i < Math.floor((b + 1) * werte.length / BONUS_BLOECKE)) return b;
+    }
+    return BONUS_BLOECKE - 1;
+}
+
+function blockWerte(b, werte) {
+    const n = werte.length;
+    return werte.slice(Math.floor(b * n / BONUS_BLOECKE), Math.floor((b + 1) * n / BONUS_BLOECKE));
+}
+
+function ziehBonus(uid, art) {
+
+    if (!fb.bonus.arten.includes(art)) return 0;
+
+    const werte = bonusWerte();
+    const benutzt = new Set();
+    let runde = new Set();
+
+    const historie = [...cache.values()]
+        .filter(t => t.uid === uid && fb.bonus.arten.includes(t.art))
+        .sort((a, b) => a.ts - b.ts);
+
+    for (const t of historie) {
+        const b = blockVon(t.bonus, werte);
+        if (b < 0) continue;                                   // alte Festbeträge ignorieren
+        if (blockWerte(b, werte).every(v => benutzt.has(v))) {
+            blockWerte(b, werte).forEach(v => benutzt.delete(v));
+        }
+        benutzt.add(t.bonus);
+        runde.add(b);
+        if (runde.size >= BONUS_BLOECKE) runde = new Set();
+    }
+
+    const frei = [...Array(BONUS_BLOECKE).keys()].filter(b => !runde.has(b));
+    const b = frei[Math.floor(Math.random() * frei.length)];
+    let kandidaten = blockWerte(b, werte).filter(v => !benutzt.has(v));
+    if (!kandidaten.length) kandidaten = blockWerte(b, werte);
+
+    return kandidaten[Math.floor(Math.random() * kandidaten.length)];
+}
+
+
 async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis) {
 
     await lade(guild);
@@ -417,7 +479,7 @@ async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis) {
         uid,
         art,
         ts: Date.now(),
-        bonus: fb.bonus[art] || 0,
+        bonus: ziehBonus(uid, art),
         preis: art === "limousine" ? preis : 0,
         abgabe: art === "limousine" ? Math.round(preis * fb.abgabeAnteil) : 0,
         status: "O",
@@ -496,6 +558,16 @@ async function markiereBezahlt(guild, trips, bestaetigtVon) {
         );
     } catch (error) {
         console.error("Bezahlt-DM fehlgeschlagen:", error.message);
+    }
+
+    try {
+        const akten = require("./akten.js");
+        await akten.zahlung(guild, uid,  s.bonus,
+            `Fahrtenbuch: ${s.anzahl} Fahrt(en) bezahlt – Bonus ${formatBetrag(s.bonus)}, Abgabe an die Firma ${formatBetrag(s.abgabe)}.\nBestätigt von <@${bestaetigtVon}>.`,
+            "fahrten");
+        await akten.pruefeAllesBezahlt(guild, uid);
+    } catch (error) {
+        console.error("Akten-Eintrag (Fahrten) fehlgeschlagen:", error.message);
     }
 
     return s;
@@ -981,5 +1053,5 @@ module.exports = {
     handleBefehl,
     handleKomponente,
     posteWochenRechnung,
-    _test: { parseTrip, baueTripEmbed, meineFahrten, summiere, tripZeile, getCache: () => cache }
+    _test: { ziehBonus, parseTrip, baueTripEmbed, meineFahrten, summiere, tripZeile, getCache: () => cache }
 };

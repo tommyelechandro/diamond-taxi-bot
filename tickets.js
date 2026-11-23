@@ -745,6 +745,8 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
             console.error("Teamliste-Update fehlgeschlagen:", error.message);
         }
 
+        await require("./akten.js").legeAn(guild, member, { rang: "Praktikant", von: interaction.user.id });
+
         return;
     }
 

@@ -13,6 +13,8 @@ const antibot = require("./antibot.js");
 const berichte = require("./berichte.js");
 const auszahlung = require("./auszahlung.js");
 const syslog = require("./syslog.js");
+const akten = require("./akten.js");
+const kummerkasten = require("./kummerkasten.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -851,6 +853,12 @@ const handleInteraction = async (interaction) => {
                 await fahrtenbuch.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("tk_")) {
                 await tickets.handleKomponente(interaction, aktualisiereTeamliste);
+            } else if (interaction.customId.startsWith("kk_")) {
+                await kummerkasten.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ak_voll")) {
+                await akten.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ak_zurueck")) {
+                await akten.handleZurueck(interaction);
             }
 
             return;
@@ -1266,6 +1274,8 @@ const handleInteraction = async (interaction) => {
                     await msg.edit({ embeds: [neuesEmbed] });
                 }
 
+                await akten.sanktionBezahlt(interaction.guild, zielMitglied.id);
+
                 return interaction.editReply({
                     content: `✅ ${offeneSanktionen.size} Sanktion(en) für <@${zielMitglied.id}> als bezahlt markiert.`
                 });
@@ -1289,6 +1299,14 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "antibot") {
             return antibot.handleBefehl(interaction);
         }
+
+
+        if (interaction.commandName === "personalakte") return akten.starten(interaction, berichtHelfer);
+        if (interaction.commandName === "eintrag") return akten.eintragBefehl(interaction);
+        if (interaction.commandName === "freigeben") return akten.freigeben(interaction);
+        if (interaction.commandName === "self-info") return akten.selfInfo(interaction);
+        if (interaction.commandName === "auszahlung") return akten.auszahlungBezahlt(interaction);
+        if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
 
 
         const user = interaction.options.getMember("mitarbeiter");
@@ -1394,6 +1412,8 @@ const handleInteraction = async (interaction) => {
                 console.error("Teamliste-Update fehlgeschlagen:", error.message);
             }
 
+            await akten.legeAn(interaction.guild, user, { rang, grund, von: interaction.user.id });
+
             return;
         }
 
@@ -1438,6 +1458,9 @@ const handleInteraction = async (interaction) => {
                 console.error("Teamliste-Update fehlgeschlagen:", error.message);
             }
 
+            await akten.statusEintrag(interaction.guild, user.id, "bef",
+                `Befördert zum **${rang}**.` + ((nachricht || lob) ? `\n${nachricht || lob}` : ""));
+
             return;
         }
 
@@ -1473,6 +1496,8 @@ const handleInteraction = async (interaction) => {
             } catch (error) {
                 console.error("Teamliste-Update fehlgeschlagen:", error.message);
             }
+
+            await akten.statusEintrag(interaction.guild, user.id, "deg", `Degradiert auf **${rang}**.\n**Grund:** ${grund}`);
 
             return;
         }
@@ -1532,6 +1557,8 @@ const handleInteraction = async (interaction) => {
                 console.error("Teamliste-Update fehlgeschlagen:", error.message);
             }
 
+            await akten.schliesse(interaction.guild, user.id, grund);
+
             return;
         }
 
@@ -1576,6 +1603,7 @@ handleInteraction.posteFahrerDerWoche = guild => berichte.posteFahrerDerWoche(gu
 
 // Neue Nachrichten: Anti-Bot-Kanal (Auto-Bann) und Bewerbungs-Tickets (Ausweis-Bilder)
 handleInteraction.handleNachricht = async message => {
+    if (await kummerkasten.handleNachricht(message)) return;
     if (await antibot.pruefeNachricht(message)) return;
     await tickets.handleNachricht(message);
 };

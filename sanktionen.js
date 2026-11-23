@@ -407,6 +407,8 @@ async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
         return { ok: false, fehler: error.message };
     }
 
+    await require("./akten.js").schliesse(guild, zielId, "Automatische Kündigung (Strike-Limit / schwerer Verstoß)");
+
     try {
         await aktualisiereTeamliste(guild);
     } catch (error) {
@@ -494,6 +496,13 @@ async function stelleAus(interaction, e, aktualisiereTeamliste) {
     }
 
     await kanal.send({ embeds: [embed] });
+
+    // Personalakte
+    await require("./akten.js").sanktion(guild, e.zielId, {
+        verstoesse: items.map(itemZeile).join("\n"),
+        betrag: s.betrag, strikes: s.strikes, stand: `${Math.min(s.gesamt, max)}/${max}`,
+        von: e.ausstellerId, offen: s.betrag > 0, frist: fristUnix, kuendigung: s.kuendigung
+    });
 
     // DM an den Mitarbeiter
     let dmOk = true;
@@ -896,6 +905,7 @@ async function sendeFristErinnerungen(guild) {
 
 
 module.exports = {
+    holeHistorie,
     holeUebersicht,
     sendeFristErinnerungen,
     starteEntwurf,

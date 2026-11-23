@@ -411,6 +411,24 @@ async function posteAuszahlung(guild, d) {
             await sonderKanal.send({ embeds: embeds.slice(i, i + 5) });
         }
 
+        // In die Personalakten eintragen (Arbeitszeit + Beträge dieser Woche)
+        try {
+            const akten = require("./akten.js");
+
+            for (const p of personen.values()) {
+                if (!p.id) continue;
+                if (p.minuten <= 0 && gesamt(p) <= 0) continue;
+
+                await akten.woche(guild, p.id, {
+                    ende: ende.getTime(), minuten: p.minuten, platz: p.platz,
+                    stunden: p.stundenBonus, nacht: p.nachtBonus,
+                    fahrtenBonus: p.fahrtenBonus, fahrten: p.fahrten
+                });
+            }
+        } catch (error) {
+            console.error("Akten-Einträge der Auszahlung fehlgeschlagen:", error.message);
+        }
+
         return true;
 
     } catch (error) {
@@ -420,4 +438,4 @@ async function posteAuszahlung(guild, d) {
 }
 
 
-module.exports = { posteAuszahlung, _test: { fenster, berechneNacht } };
+module.exports = { posteAuszahlung, fenster, _test: { fenster, berechneNacht } };
