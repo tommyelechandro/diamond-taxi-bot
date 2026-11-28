@@ -144,6 +144,29 @@ module.exports = {
         logKanal: ""                           // optional: Kanal-ID für die Protokolle. Leer = Bot nutzt/erstellt "kummerkasten-logs" in der Kategorie
     },
 
+    hausverbot: { kanal: "1491845148676460676" },        // Hausverbote + Live-Liste
+
+    ausbilder: { kanal: "1575449868179349554" },         // Ausbilder-Zuteilungsliste
+
+    // Diamond-Casino-Kooperation (Zeiten in deutscher Zeit)
+    kooperation: {
+        name: "Diamond Casino",
+        kanal: "1571204101134487572",                    // hier kommt jeden Einsatztag die Anmelde-Nachricht
+        rolle: "HIER_ROLLEN_ID_EINTRAGEN",                   // wird markiert (@Mitarbeiter)
+        tage: [0, 1, 3, 5],                                  // 0 = Sonntag, 1 = Montag, 3 = Mittwoch, 5 = Freitag
+        startStunde: 20,
+        endeStunde: 23,
+        vorlaufMinuten: 30,                                  // Nachricht kommt 30 Min. vor Beginn (19:30)
+        bonusProBlock: 15000,                                // pro bestätigter halber Stunde
+        bestaetigungMinuten: 10,                             // so lange hat man Zeit, "bin noch da" zu bestätigen
+        deckungBisStunde: 22,                                // bis hier muss immer jemand eingetragen sein
+        plaetze: [
+            { key: "L", name: "Limousine", emoji: "🎩" },
+            { key: "T1", name: "Taxi 1", emoji: "🚕" },
+            { key: "T2", name: "Taxi 2", emoji: "🚕" }
+        ]
+    },
+
     maxStrikes: 3,          // bei diesem Stand: automatische Kündigung
     strikeAblaufTage: 14,   // Strikes laufen ab; so lange zählen auch frühere Verstöße für die Stufe
 

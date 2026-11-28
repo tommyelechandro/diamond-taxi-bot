@@ -373,6 +373,11 @@ async function zeigeBewerbungsFormular(interaction) {
         return interaction.reply({ content: `❌ Du hast bereits eine offene Bewerbung: <#${k.id}>`, ephemeral: true });
     }
 
+    const sperre = await require("./hausverbot.js").bewerbungsSperre(guild, interaction.user.id, null);
+    if (sperre) {
+        return interaction.reply({ content: "🚫 Du bist aktuell für Bewerbungen gesperrt.", ephemeral: true });
+    }
+
     const geschlossen = await Promise.race([
         bewerbungsphaseGeschlossen(guild),
         new Promise(resolve => setTimeout(() => resolve(false), 1500))
@@ -422,6 +427,10 @@ async function erstelleBewerbung(interaction) {
     }
 
     const v = id => interaction.fields.getTextInputValue(id).trim();
+
+    if (await require("./hausverbot.js").bewerbungsSperre(guild, user.id, v("name"))) {
+        return interaction.editReply({ content: "🚫 Du bist aktuell für Bewerbungen gesperrt." });
+    }
 
     const kanal = await erstelleKanal(guild, "bewerbung", user);
     const k = KATEGORIEN.bewerbung;

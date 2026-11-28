@@ -1,6 +1,7 @@
 const {
     EmbedBuilder, ChannelType, PermissionFlagsBits,
-    ActionRowBuilder, ButtonBuilder, ButtonStyle
+    ActionRowBuilder, ButtonBuilder, ButtonStyle,
+    StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle
 } = require("discord.js");
 const config = require("./config.js");
 const syslog = require("./syslog.js");
@@ -248,7 +249,7 @@ async function manuellerEintrag(guild, member, text, vonId) {
         kanal = (await sichereAkte(guild, member, null, member.joinedTimestamp || Date.now())).kanal;
     }
 
-    await post(kanal, "eintrag", Date.now(), [], text, [{ name: "Von", value: `<@${vonId}>`, inline: true }]);
+    await post(kanal, "eintrag", Date.now(), [vonId, ""], text, [{ name: "Von", value: `<@${vonId}>`, inline: true }]);
     return kanal;
 }
 
@@ -327,9 +328,10 @@ async function woche(guild, uid, d) {
             `⏱️ Arbeitszeit: **${zeit(d.minuten)}**` + (d.platz ? ` (Platz ${d.platz})` : "") + `\n` +
             `🏆 Stunden-Sonderzahlung: **${formatBetrag(d.stunden)}**\n` +
             `🌙 Nachtschicht: **${formatBetrag(d.nacht)}**\n` +
-            `🚖 Fahrten-Bonus (offen): **${formatBetrag(d.fahrtenBonus)}** (${d.fahrten} Fahrten)`;
+            `🚖 Fahrten-Bonus (offen): **${formatBetrag(d.fahrtenBonus)}** (${d.fahrten} Fahrten)` +
+            ((d.casino || 0) > 0 ? `\n💎 Diamond Casino: **${formatBetrag(d.casino)}**` : "");
 
-        return post(kanal, "woche", d.ende, [d.minuten, d.stunden, d.nacht, d.fahrtenBonus, d.fahrten, ""], text);
+        return post(kanal, "woche", d.ende, [d.minuten, d.stunden, d.nacht, d.fahrtenBonus, d.fahrten, "", d.casino || 0], text);
     });
 }
 
@@ -357,11 +359,12 @@ async function pruefeAllesBezahlt(guild, uid) {
         const w = wochen[wochen.length - 1];
         if (!w) return null;
 
-        const [, stunden, nacht, fahrtenBonus, , flags] = w.p;
+        const [, stunden, nacht, fahrtenBonus, , flags, casino] = w.p;
         const f = flags || "";
 
         if (f.includes("A")) return null;
-        if (Number(stunden) + Number(nacht) + Number(fahrtenBonus) <= 0) return null;
+        if (Number(stunden) + Number(nacht) + Number(fahrtenBonus) + Number(casino || 0) <= 0) return null;
+        if (Number(casino || 0) > 0 && !f.includes("D")) return null;
         if (Number(stunden) > 0 && !f.includes("S")) return null;
         if (Number(nacht) > 0 && !f.includes("N")) return null;
 
@@ -407,6 +410,10 @@ async function auszahlungBezahlt(interaction) {
     const setze = [];
     if ((art === "stunden" || art === "beides") && !flags.includes("S")) { flags += "S"; if (stunden > 0) setze.push(["Stunden-Sonderzahlung", stunden, "stunden"]); }
     if ((art === "nacht" || art === "beides") && !flags.includes("N")) { flags += "N"; if (nacht > 0) setze.push(["Nachtschicht-Zuschlag", nacht, "nacht"]); }
+
+    const casino = Number(p[6] || 0);
+
+    if ((art === "casino" || art === "beides") && !flags.includes("D")) { flags += "D"; if (casino > 0) setze.push(["Diamond Casino", casino, "casino"]); }
 
     p[5] = flags;
     await w.msg.edit({ embeds: [EmbedBuilder.from(w.embed).setFooter({ text: [PREFIX, "woche", w.ts, ...p].join("|") })] });
@@ -711,13 +718,14 @@ async function sammle(guild, uid) {
     let minuten = stat ? Number(stat.p[0]) : 0;
     const cutoff = stat ? Number(stat.p[1]) : 0;
 
-    let stundenBonus = 0, nachtBonus = 0;
+    let stundenBonus = 0, nachtBonus = 0, casinoBonus = 0;
 
     for (const w of wochen) {
         if (w.ts <= cutoff) continue;
         minuten += Number(w.p[0]);
         stundenBonus += Number(w.p[1]);
         nachtBonus += Number(w.p[2]);
+        casinoBonus += Number(w.p[6] || 0);
     }
 
     const f = { taxi: 0, tour: 0, limousine: 0, bus: 0 };
@@ -740,9 +748,9 @@ async function sammle(guild, uid) {
     } catch (error) { /* egal */ }
 
     return {
-        eintraege, minuten, stundenBonus, nachtBonus, f, trips, fahrtenBonus, fahrtenBonusOffen, limoBehalten,
+        eintraege, minuten, stundenBonus, nachtBonus, casinoBonus, f, trips, fahrtenBonus, fahrtenBonusOffen, limoBehalten,
         sank, sankSumme, sankOffen, strikes,
-        einnahmen: stundenBonus + nachtBonus + fahrtenBonus + limoBehalten
+        einnahmen: stundenBonus + nachtBonus + casinoBonus + fahrtenBonus + limoBehalten
     };
 }
 
@@ -762,6 +770,7 @@ function baueSelfInfo(guild, name, s) {
                 value:
                     `🏆 Stunden-Sonderzahlungen: ${formatBetrag(s.stundenBonus)}\n` +
                     `🌙 Nachtschicht: ${formatBetrag(s.nachtBonus)}\n` +
+                    `💎 Diamond Casino: ${formatBetrag(s.casinoBonus)}\n` +
                     `🚖 Fahrten-Bonus: ${formatBetrag(s.fahrtenBonus)} (davon noch offen: ${formatBetrag(s.fahrtenBonusOffen)})\n` +
                     `🎩 Limousine (dein Anteil): ${formatBetrag(s.limoBehalten)}`
             },
@@ -789,10 +798,10 @@ function volleSeiten(s) {
             const verstoesse = (e.embed.description || "").replace(/\n/g, " ").slice(0, 300);
             zeilen.push({ ts: e.ts, text: `⚖️ ${datum(e.ts)} · **${formatBetrag(e.p[0])}** · ${e.p[1] > 0 ? `+${e.p[1]} Strike(s)` : "kein Strike"} · ${status}\n${verstoesse}` });
         } else if (e.typ === "woche") {
-            zeilen.push({ ts: e.ts, text: `📅 ${datum(e.ts)} · Woche: ${zeit(Number(e.p[0]))} · Stunden-Bonus ${formatBetrag(e.p[1])} · Nachtschicht ${formatBetrag(e.p[2])}` });
+            zeilen.push({ ts: e.ts, text: `📅 ${datum(e.ts)} · Woche: ${zeit(Number(e.p[0]))} · Stunden-Bonus ${formatBetrag(e.p[1])} · Nachtschicht ${formatBetrag(e.p[2])}${Number(e.p[6] || 0) > 0 ? ` · Casino ${formatBetrag(e.p[6])}` : ""}` });
         } else if (e.typ === "zahlung") {
             if (e.p[1] === "alles") continue;
-            const art = { stunden: "Stunden-Sonderzahlung", nacht: "Nachtschicht", fahrten: "Fahrtenbuch", sanktion: "Sanktion(en)" }[e.p[1]] || "Zahlung";
+            const art = { stunden: "Stunden-Sonderzahlung", nacht: "Nachtschicht", casino: "Diamond Casino", fahrten: "Fahrtenbuch", sanktion: "Sanktion(en)" }[e.p[1]] || "Zahlung";
             zeilen.push({ ts: e.ts, text: `💸 ${datum(e.ts)} · ${art}${Number(e.p[0]) > 0 ? `: **${formatBetrag(e.p[0])}**` : ""} bezahlt` });
         }
     }
@@ -886,28 +895,139 @@ async function handleZurueck(interaction) {
 
 // ---------- /eintrag ----------
 
+function hoheRolle(member) {
+    return [config.rollen["CEO"], config.rollen["Geschäftsleitung"]].some(id => member.roles.cache.has(id));
+}
+
+function eintragVon(e) {
+    return e.p[0] || /<@!?(\d+)>/.exec(e.embed.fields.find(f => f.name === "Von")?.value || "")?.[1] || null;
+}
+
+function darfAendern(member, e) {
+    return hoheRolle(member) || eintragVon(e) === member.id;
+}
+
 async function eintragBefehl(interaction) {
 
     if (!istLeitung(interaction.member)) {
         return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
     }
 
+    const sub = interaction.options.getSubcommand();
     const ziel = interaction.options.getMember("mitarbeiter");
-    const text = interaction.options.getString("text");
 
     if (!ziel) return interaction.reply({ content: "❌ Person nicht auf dem Server gefunden.", ephemeral: true });
 
     await interaction.deferReply({ ephemeral: true });
 
-    const kanal = await manuellerEintrag(interaction.guild, ziel, text, interaction.user.id);
+    if (sub === "hinzufuegen") {
 
-    return interaction.editReply({ content: `✅ Eintrag in die Akte von <@${ziel.id}> geschrieben (<#${kanal.id}>).` });
+        const text = interaction.options.getString("text");
+        const kanal = await manuellerEintrag(interaction.guild, ziel, text, interaction.user.id);
+
+        return interaction.editReply({ content: `✅ Eintrag in die Akte von <@${ziel.id}> geschrieben (<#${kanal.id}>).` });
+    }
+
+    const kanal = findeAkte(interaction.guild, ziel.id);
+    if (!kanal) return interaction.editReply({ content: "❌ Für diese Person gibt es keine Personalakte." });
+
+    const liste = (await holeEintraege(kanal))
+        .filter(e => e.typ === "eintrag" && e.p[1] !== "d" && darfAendern(interaction.member, e))
+        .slice(-25).reverse();
+
+    if (liste.length === 0) {
+        return interaction.editReply({ content: "ℹ️ Keine Einträge, die du ändern darfst." });
+    }
+
+    return interaction.editReply({
+        content: sub === "bearbeiten" ? "✏️ Welchen Eintrag möchtest du **bearbeiten**?" : "🗑️ Welchen Eintrag möchtest du **löschen**?",
+        components: [new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId(`ak_es|${sub}|${ziel.id}`)
+                .setPlaceholder("Eintrag wählen")
+                .addOptions(liste.map(e => ({
+                    label: `${new Date(e.ts).toLocaleDateString("de-DE")} – ${(e.embed.description || "").replace(/\s+/g, " ").slice(0, 70)}`.slice(0, 100),
+                    value: e.msg.id
+                })))
+        )]
+    });
+}
+
+async function holeEintragFuerAenderung(interaction, uid, msgId) {
+
+    const kanal = findeAkte(interaction.guild, uid);
+    if (!kanal) return null;
+
+    const msg = await kanal.messages.fetch(msgId).catch(() => null);
+    const e = msg ? parse(msg) : null;
+
+    if (!e || e.typ !== "eintrag" || e.p[1] === "d" || !darfAendern(interaction.member, e)) return null;
+
+    return e;
+}
+
+async function handleEintragAuswahl(interaction) {
+
+    const [, sub, uid] = interaction.customId.split("|");
+    const msgId = interaction.values[0];
+
+    const e = await holeEintragFuerAenderung(interaction, uid, msgId);
+
+    if (!e) return interaction.update({ content: "❌ Eintrag nicht gefunden oder du darfst ihn nicht ändern.", components: [] });
+
+    if (sub === "bearbeiten") {
+
+        return interaction.showModal(
+            new ModalBuilder()
+                .setCustomId(`ak_em|${uid}|${msgId}`)
+                .setTitle("Eintrag bearbeiten")
+                .addComponents(new ActionRowBuilder().addComponents(
+                    new TextInputBuilder().setCustomId("text").setLabel("Text").setStyle(TextInputStyle.Paragraph)
+                        .setMaxLength(3500).setRequired(true).setValue((e.embed.description || "").slice(0, 3500))
+                ))
+        );
+    }
+
+    // Löschen: Text bleibt stehen, Vermerk kommt dazu
+    const felder = e.embed.fields.map(f => ({ name: f.name, value: f.value, inline: f.inline }));
+    felder.push({ name: "🗑️ Gelöscht", value: `gelöscht von <@${interaction.user.id}> (<t:${Math.floor(Date.now() / 1000)}:f>)` });
+
+    const embed = EmbedBuilder.from(e.embed)
+        .setTitle("📝 Eintrag (gelöscht)")
+        .setColor(0x95a5a6)
+        .setFields(felder)
+        .setFooter({ text: [PREFIX, "eintrag", e.ts, eintragVon(e) || "", "d"].join("|") });
+
+    await e.msg.edit({ embeds: [embed] });
+
+    return interaction.update({ content: "✅ Eintrag als **gelöscht** markiert (bleibt als Vermerk sichtbar).", components: [] });
+}
+
+async function handleEintragModal(interaction) {
+
+    const [, uid, msgId] = interaction.customId.split("|");
+
+    const e = await holeEintragFuerAenderung(interaction, uid, msgId);
+
+    if (!e) return interaction.reply({ content: "❌ Eintrag nicht gefunden oder du darfst ihn nicht ändern.", ephemeral: true });
+
+    const felder = e.embed.fields.filter(f => f.name !== "✏️ Bearbeitet").map(f => ({ name: f.name, value: f.value, inline: f.inline }));
+    felder.push({ name: "✏️ Bearbeitet", value: `bearbeitet von <@${interaction.user.id}> (<t:${Math.floor(Date.now() / 1000)}:f>)` });
+
+    const embed = EmbedBuilder.from(e.embed)
+        .setDescription(interaction.fields.getTextInputValue("text"))
+        .setFields(felder)
+        .setFooter({ text: [PREFIX, "eintrag", e.ts, eintragVon(e) || "", ""].join("|") });
+
+    await e.msg.edit({ embeds: [embed] });
+
+    return interaction.reply({ content: "✅ Eintrag wurde bearbeitet.", ephemeral: true });
 }
 
 
 module.exports = {
     legeAn, statusEintrag, schliesse, sanktion, sanktionBezahlt, woche, zahlung, pruefeAllesBezahlt,
     auszahlungBezahlt, starten, istGestartet, freigeben, selfInfo, eintragBefehl,
-    handleKomponente, handleZurueck, findeAkte,
+    handleKomponente, handleZurueck, findeAkte, handleEintragAuswahl, handleEintragModal,
     _test: { parse, sammle, volleSeiten }
 };

@@ -265,9 +265,53 @@ module.exports = [
 
     new SlashCommandBuilder()
         .setName("eintrag")
-        .setDescription("Schreibt einen Eintrag in die Personalakte (nur Leitungsebene)")
-        .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
-        .addStringOption(o => o.setName("text").setDescription("Was soll eingetragen werden? (z. B. Verwarnung)").setRequired(true).setMaxLength(3500)),
+        .setDescription("Personalakte: Einträge der Leitung (nur Leitungsebene)")
+        .addSubcommand(sub => sub
+            .setName("hinzufuegen").setDescription("Schreibt einen Eintrag in die Personalakte")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
+            .addStringOption(o => o.setName("text").setDescription("Was soll eingetragen werden? (z. B. Verwarnung)").setRequired(true).setMaxLength(3500)))
+        .addSubcommand(sub => sub
+            .setName("bearbeiten").setDescription("Einen Eintrag ändern (nur eigene; CEO/Geschäftsleitung alle)")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true)))
+        .addSubcommand(sub => sub
+            .setName("loeschen").setDescription("Einen Eintrag löschen (bleibt als Vermerk stehen)")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))),
+
+
+    new SlashCommandBuilder()
+        .setName("hausverbot")
+        .setDescription("Hausverbot ausstellen")
+        .addStringOption(o => o.setName("name").setDescription("Name der Person").setRequired(true).setMaxLength(100))
+        .addStringOption(o => o.setName("dauer").setDescription("Wie lange?").setRequired(true).addChoices(
+            { name: "24 Stunden", value: "24h" },
+            { name: "48 Stunden", value: "48h" },
+            { name: "1 Woche", value: "woche" },
+            { name: "1 Monat", value: "monat" },
+            { name: "Lebenslang", value: "lebenslang" }))
+        .addStringOption(o => o.setName("grund").setDescription("Warum?").setRequired(true).setMaxLength(1000))
+        .addStringOption(o => o.setName("infos").setDescription("Weitere Infos (Geburtsdatum, Aussehen, ...)").setRequired(false).setMaxLength(1000))
+        .addAttachmentOption(o => o.setName("bild").setDescription("Ausweis, Führerschein, Foto, ...").setRequired(false))
+        .addBooleanOption(o => o.setName("bewerbungssperre").setDescription("Zusätzlich für Bewerbungen sperren?").setRequired(false))
+        .addUserOption(o => o.setName("discord").setDescription("Discord-Account der Person (damit die Bewerbungssperre greift)").setRequired(false)),
+
+
+    new SlashCommandBuilder()
+        .setName("hausverbotsliste")
+        .setDescription("Zeigt alle aktuellen Hausverbote mit Restzeit"),
+
+
+    new SlashCommandBuilder()
+        .setName("ausbilder")
+        .setDescription("Ausbilder verwalten (nur Leitungsebene)")
+        .addSubcommand(sub => sub.setName("eintragen").setDescription("Ausbilder / Ausbildungsleitung in die Liste eintragen")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Ausbilder").setRequired(true)))
+        .addSubcommand(sub => sub.setName("entfernen").setDescription("Ausbilder aus der Liste entfernen")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Ausbilder").setRequired(true)))
+        .addSubcommand(sub => sub.setName("zuteilen").setDescription("Einen Schüler einem Ausbilder zuteilen (oder neu zuteilen)")
+            .addUserOption(o => o.setName("mitarbeiter").setDescription("Schüler").setRequired(true))
+            .addUserOption(o => o.setName("ausbilder").setDescription("Ausbilder / Ausbildungsleitung").setRequired(true))
+            .addStringOption(o => o.setName("grund").setDescription("Grund (optional)").setRequired(false).setMaxLength(500)))
+        .addSubcommand(sub => sub.setName("liste").setDescription("Ausbilder-Liste in den Zuteilungs-Kanal senden")),
 
 
     new SlashCommandBuilder()
@@ -296,7 +340,8 @@ module.exports = [
                     .addChoices(
                         { name: "Stunden-Sonderzahlung", value: "stunden" },
                         { name: "Nachtschicht", value: "nacht" },
-                        { name: "Beides (Stunden + Nachtschicht)", value: "beides" }
+                        { name: "Diamond Casino", value: "casino" },
+                        { name: "Alles (Stunden + Nachtschicht + Casino)", value: "beides" }
                     ))
         ),
 

@@ -125,6 +125,21 @@ client.once("ready", async () => {
         }
 
         try {
+            if (handleEvents.aktualisiereHausverbote) await handleEvents.aktualisiereHausverbote(guild);
+        } catch (error) {
+            console.error("Hausverbotsliste fehlgeschlagen:", error.message);
+        }
+
+        try {
+            // Samstag 20 Uhr: Beförderungs-Abfrage an Ausbilder / Ausbildungsleitung
+            if (wochentag === 6 && stunde === 20 && handleEvents.ausbilderWochenAbfrage) {
+                await handleEvents.ausbilderWochenAbfrage(guild);
+            }
+        } catch (error) {
+            console.error("Ausbilder-Wochenabfrage fehlgeschlagen:", error.message);
+        }
+
+        try {
             if (handleEvents.sendeSanktionsErinnerungen) {
                 await handleEvents.sendeSanktionsErinnerungen(guild);
             }
@@ -200,6 +215,11 @@ client.once("ready", async () => {
 
     auszahlungCheck();
     setInterval(auszahlungCheck, 60 * 1000);
+
+    // Kooperation (Diamond Casino): alle 5 Sekunden prüfen, damit die Nachricht pünktlich um 19:30 da ist
+    setInterval(() => {
+        if (handleEvents.kooperationTick) handleEvents.kooperationTick(client);
+    }, 5000);
 
 
     // Alle 5 Minuten: Erinnerungen für Bewerbungsgespräche (30 Min vorher)

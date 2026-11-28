@@ -264,8 +264,22 @@ async function posteAuszahlung(guild, d) {
             }
         }
 
+        // ----- 4. Diamond Casino (bestätigte halbe Stunden im Zeitraum) -----
+        try {
+            const casinoModul = require("./kooperation.js");
+            const casino = await casinoModul.berechneCasino(guild, start.getTime(), ende.getTime());
+
+            for (const [uid, n] of Object.entries(casino)) {
+                const p = personVonId(uid);
+                p.casinoBloecke = n;
+                p.casinoBonus = n * config.kooperation.bonusProBlock;
+            }
+        } catch (error) {
+            console.error("Casino-Berechnung fehlgeschlagen:", error.message);
+        }
+
         // ----- Top 5 im Top-Stempeluhr-Kanal + DMs -----
-        const gesamt = p => p.stundenBonus + p.fahrtenBonus + p.nachtBonus;
+        const gesamt = p => p.stundenBonus + p.fahrtenBonus + p.nachtBonus + (p.casinoBonus || 0);
 
         if (topKanal && !topSchon) {
 
@@ -315,7 +329,8 @@ async function posteAuszahlung(guild, d) {
         const summeStunden = empfaenger.reduce((a, p) => a + p.stundenBonus, 0);
         const summeFahrten = empfaenger.reduce((a, p) => a + p.fahrtenBonus, 0);
         const summeNacht = empfaenger.reduce((a, p) => a + p.nachtBonus, 0);
-        const summeGesamt = summeStunden + summeFahrten + summeNacht;
+        const summeCasino = empfaenger.reduce((a, p) => a + (p.casinoBonus || 0), 0);
+        const summeGesamt = summeStunden + summeFahrten + summeNacht + summeCasino;
 
         const embeds = [];
 
@@ -331,6 +346,7 @@ async function posteAuszahlung(guild, d) {
                 { name: "⏱️ Stunden-Sonderzahlungen", value: formatBetrag(summeStunden), inline: true },
                 { name: "🚖 Fahrtenbuch-Bonus", value: formatBetrag(summeFahrten), inline: true },
                 { name: "🌙 Nachtschicht-Zuschläge", value: formatBetrag(summeNacht), inline: true },
+                { name: "💎 Diamond Casino", value: formatBetrag(summeCasino), inline: true },
                 { name: "💰 GESAMT auszuzahlen", value: `**${formatBetrag(summeGesamt)}**` }
             ));
 
@@ -349,6 +365,10 @@ async function posteAuszahlung(guild, d) {
 
             if (p.nachtBonus > 0) {
                 zeilen.push(`🌙 Nachtschicht: ${zeit(p.nachtMinuten)} → **${formatBetrag(p.nachtBonus)}**`);
+            }
+
+            if ((p.casinoBonus || 0) > 0) {
+                zeilen.push(`💎 Diamond Casino: ${p.casinoBloecke} × 30 Min. → **${formatBetrag(p.casinoBonus)}**`);
             }
 
             zeilen.push(`💰 **Gesamt: ${formatBetrag(gesamt(p))}**`);
@@ -422,7 +442,7 @@ async function posteAuszahlung(guild, d) {
                 await akten.woche(guild, p.id, {
                     ende: ende.getTime(), minuten: p.minuten, platz: p.platz,
                     stunden: p.stundenBonus, nacht: p.nachtBonus,
-                    fahrtenBonus: p.fahrtenBonus, fahrten: p.fahrten
+                    fahrtenBonus: p.fahrtenBonus, fahrten: p.fahrten, casino: p.casinoBonus || 0
                 });
             }
         } catch (error) {

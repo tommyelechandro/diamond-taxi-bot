@@ -15,6 +15,9 @@ const auszahlung = require("./auszahlung.js");
 const syslog = require("./syslog.js");
 const akten = require("./akten.js");
 const kummerkasten = require("./kummerkasten.js");
+const hausverbot = require("./hausverbot.js");
+const ausbilder = require("./ausbilder.js");
+const kooperation = require("./kooperation.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -838,7 +841,7 @@ async function pruefeGespraechsErinnerungen(guild) {
 // ======================
 const handleInteraction = async (interaction) => {
 
-    if (!interaction.isChatInputCommand() && !interaction.isStringSelectMenu() && !interaction.isButton() && !interaction.isModalSubmit()) return;
+    if (!interaction.isChatInputCommand() && !interaction.isStringSelectMenu() && !interaction.isUserSelectMenu() && !interaction.isButton() && !interaction.isModalSubmit()) return;
 
     try {
 
@@ -855,6 +858,14 @@ const handleInteraction = async (interaction) => {
                 await tickets.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("kk_")) {
                 await kummerkasten.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ko_")) {
+                await kooperation.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("au_bef")) {
+                await ausbilder.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ak_es")) {
+                await akten.handleEintragAuswahl(interaction);
+            } else if (interaction.customId.startsWith("ak_em")) {
+                await akten.handleEintragModal(interaction);
             } else if (interaction.customId.startsWith("ak_voll")) {
                 await akten.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("ak_zurueck")) {
@@ -1307,6 +1318,9 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "self-info") return akten.selfInfo(interaction);
         if (interaction.commandName === "auszahlung") return akten.auszahlungBezahlt(interaction);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
+        if (interaction.commandName === "hausverbot") return hausverbot.ausstellen(interaction);
+        if (interaction.commandName === "hausverbotsliste") return hausverbot.liste(interaction);
+        if (interaction.commandName === "ausbilder") return ausbilder.handleBefehl(interaction);
 
 
         const user = interaction.options.getMember("mitarbeiter");
@@ -1458,6 +1472,8 @@ const handleInteraction = async (interaction) => {
                 console.error("Teamliste-Update fehlgeschlagen:", error.message);
             }
 
+            await ausbilder.rangHinweis(interaction.guild, user, rang);
+
             await akten.statusEintrag(interaction.guild, user.id, "bef",
                 `Befördert zum **${rang}**.` + ((nachricht || lob) ? `\n${nachricht || lob}` : ""));
 
@@ -1608,6 +1624,9 @@ handleInteraction.handleNachricht = async message => {
     await tickets.handleNachricht(message);
 };
 handleInteraction.ladeFahrtenbuch = fahrtenbuch.lade;
+handleInteraction.kooperationTick = kooperation.tick;
+handleInteraction.aktualisiereHausverbote = hausverbot.aktualisiereListe;
+handleInteraction.ausbilderWochenAbfrage = ausbilder.wochenAbfrage;
 handleInteraction.pruefeGespraechsErinnerungen = pruefeGespraechsErinnerungen;
 
 module.exports = handleInteraction;
