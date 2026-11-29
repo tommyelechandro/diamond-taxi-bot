@@ -152,7 +152,7 @@ module.exports = {
     kooperation: {
         name: "Diamond Casino",
         kanal: "1571204101134487572",                    // hier kommt jeden Einsatztag die Anmelde-Nachricht
-        rolle: "HIER_ROLLEN_ID_EINTRAGEN",                   // wird markiert (@Mitarbeiter)
+        rolle: "1482761223497056369",                   // wird markiert (@Mitarbeiter)
         tage: [0, 1, 3, 5],                                  // 0 = Sonntag, 1 = Montag, 3 = Mittwoch, 5 = Freitag
         startStunde: 20,
         endeStunde: 23,

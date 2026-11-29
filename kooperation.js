@@ -502,6 +502,8 @@ async function tick(client) {
                         `Die Auszahlung kommt mit der Wochenauszahlung am Sonntag um 15 Uhr.`);
                 }
 
+                let gespeichert = false;
+
                 try {
                     const sonder = await guild.channels.fetch(config.fahrtenbuch.sonderzahlungKanal);
 
@@ -516,9 +518,11 @@ async function tick(client) {
                                     : "Niemand war bestätigt vor Ort.") +
                                 `\n\n💰 Gesamt: **${(uids.reduce((a, u) => a + summe[u], 0) * c.bonusProBlock).toLocaleString("de-DE")} $**\n` +
                                 `Wird am Sonntag mit der Wochenauszahlung ausgezahlt.`)
-                            .setFooter({ text: `diamond-taxi-koop-pay|${date}` })
+                            .setFooter({ text: `diamond-taxi-koop-pay|${date}|${uids.map(u => `${u}:${summe[u]}`).join(",")}` })
                             .setTimestamp()]
                     });
+
+                    gespeichert = true;
                 } catch (error) {
                     syslog.log(guild, "Kooperation: Sonderzahlungs-Log fehlgeschlagen", error.message);
                 }
@@ -526,6 +530,26 @@ async function tick(client) {
                 st.alarme.add("z");
                 st.fertig = true;
                 geaendert = true;
+
+                // Nach Feierabend alle Bot-Nachrichten der Kooperation im Kanal löschen
+                // (nur wenn die Auszahlungsdaten sicher im Sonderzahlungs-Kanal stehen)
+                if (gespeichert) {
+                    try {
+                        const kanal = await guild.channels.fetch(c.kanal);
+                        const msgs = await kanal.messages.fetch({ limit: 100 });
+
+                        for (const m of msgs.values()) {
+                            if (m.author.id === guild.client.user.id && m.createdTimestamp >= startTs - 60 * MIN) {
+                                await m.delete().catch(() => {});
+                            }
+                        }
+
+                        st.msg = null;
+                        geaendert = false;
+                    } catch (error) {
+                        console.error("Kooperation: Aufräumen fehlgeschlagen:", error.message);
+                    }
+                }
             }
 
             if (geaendert) await speichere(st);
@@ -548,26 +572,31 @@ async function tick(client) {
 
 
 // Für die Wochen-Auszahlung: bestätigte Blöcke je Person im Zeitraum
+// (gelesen aus den Sonderzahlungs-Einträgen, die der Bot nach Feierabend schreibt)
 async function berechneCasino(guild, vonMs, bisMs) {
 
     const summe = {};
 
-    if (!kanalOK()) return summe;
+    const id = config.fahrtenbuch.sonderzahlungKanal;
+    if (!id) return summe;
 
-    const kanal = await guild.channels.fetch(c.kanal);
+    const kanal = await guild.channels.fetch(id);
     const msgs = await kanal.messages.fetch({ limit: 100 });
 
     for (const m of msgs.values()) {
 
         if (m.author.id !== guild.client.user.id) continue;
 
-        const f = parseFooter(m.embeds[0]?.footer?.text);
-        if (!f) continue;
+        const p = (m.embeds[0]?.footer?.text || "").split("|");
+        if (p[0] !== "diamond-taxi-koop-pay" || !p[1]) continue;
 
-        const t = blockStart(f.date, 0);
+        const t = blockStart(p[1], 0);
         if (t < vonMs || t >= bisMs) continue;
 
-        for (const r of f.seats) for (const e of r) if (e && e.f === "C") summe[e.uid] = (summe[e.uid] || 0) + 1;
+        for (const teil of (p[2] || "").split(",").filter(Boolean)) {
+            const [uid, n] = teil.split(":");
+            summe[uid] = (summe[uid] || 0) + Number(n);
+        }
     }
 
     return summe;
