@@ -57,6 +57,14 @@ client.once("ready", async () => {
 
     console.log(`Bot online als ${client.user.tag}`);
 
+    // Mitgliederliste laden, damit beim Austritt die Rollen bekannt sind
+    try {
+        const g = client.guilds.cache.get(config.serverId);
+        if (g) await g.members.fetch();
+    } catch (error) {
+        console.error("Mitglieder konnten nicht geladen werden:", error.message);
+    }
+
 
     try {
 
@@ -267,16 +275,13 @@ if (process.env.RENDER_EXTERNAL_URL) {
 
 
 
-const willkommen = require("./willkommen.js");
-
-client.on("guildMemberAdd", async member => {
-    console.log(`[Willkommen] Beitritt erkannt: ${member.user.tag} (Server ${member.guild.id})`);
-    try { await willkommen.beiBeitritt(member); } catch (e) { console.error("[Willkommen] Beitritt fehlgeschlagen:", e); }
-});
-
+// Mitarbeiter verlässt den Server -> automatische Kündigung, Leitung wird informiert; offene Tickets werden gelöscht
 client.on("guildMemberRemove", async member => {
-    console.log(`[Willkommen] Austritt erkannt: ${member.user?.tag} (Server ${member.guild.id})`);
-    try { await willkommen.beiAustritt(member); } catch (e) { console.error("[Willkommen] Austritt fehlgeschlagen:", e); }
+    try {
+        if (handleEvents.mitarbeiterVerlassen) await handleEvents.mitarbeiterVerlassen(member);
+    } catch (e) {
+        console.error("Austritt fehlgeschlagen:", e);
+    }
 });
 
 

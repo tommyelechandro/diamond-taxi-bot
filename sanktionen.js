@@ -383,6 +383,45 @@ function baueDM(items, s, fristUnix) {
 
 // ---------- Automatische Kündigung ----------
 
+// Markiert alle offenen Sanktionen einer Person als bezahlt (bei Kündigung / Austritt)
+async function markiereAlleBezahlt(guild, uid) {
+
+    try {
+        if (!config.sanktionsKanal || config.sanktionsKanal === "HIER_KANAL_ID_EINTRAGEN") return 0;
+
+        const kanal = await guild.channels.fetch(config.sanktionsKanal);
+        const nachrichten = await kanal.messages.fetch({ limit: 100 });
+
+        const offen = nachrichten.filter(msg =>
+            msg.author.id === guild.client.user.id &&
+            msg.embeds[0]?.footer?.text?.startsWith(`diamond-taxi-sanktion-offen-${uid}-`)
+        );
+
+        for (const msg of offen.values()) {
+
+            const alt = msg.embeds[0];
+
+            const embed = EmbedBuilder.from(alt)
+                .setColor(0x2ecc71)
+                .setFields(alt.fields.map(f => f.name === "Status"
+                    ? { name: "Status", value: "✅ Bezahlt (automatisch bei Kündigung)" }
+                    : { name: f.name, value: f.value, inline: f.inline }))
+                .setFooter({ text: alt.footer.text.replace("-offen-", "-bezahlt-") });
+
+            await msg.edit({ embeds: [embed] });
+        }
+
+        await require("./akten.js").sanktionBezahlt(guild, uid);
+
+        return offen.size;
+
+    } catch (error) {
+        console.error("Sanktionen automatisch bezahlen fehlgeschlagen:", error.message);
+        return 0;
+    }
+}
+
+
 async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
 
     const member = await guild.members.fetch(zielId).catch(() => null);
@@ -409,6 +448,7 @@ async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
     }
 
     await require("./akten.js").schliesse(guild, zielId, "Automatische Kündigung (Strike-Limit / schwerer Verstoß)");
+    await markiereAlleBezahlt(guild, zielId);
 
     try {
         await aktualisiereTeamliste(guild);
@@ -906,6 +946,7 @@ async function sendeFristErinnerungen(guild) {
 
 
 module.exports = {
+    markiereAlleBezahlt,
     holeHistorie,
     holeUebersicht,
     sendeFristErinnerungen,

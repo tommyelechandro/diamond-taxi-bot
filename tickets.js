@@ -10,7 +10,8 @@ const {
     TextInputStyle,
     ChannelType,
     PermissionFlagsBits,
-    AttachmentBuilder
+    AttachmentBuilder,
+    UserSelectMenuBuilder
 } = require("discord.js");
 const config = require("./config.js");
 const syslog = require("./syslog.js");
@@ -30,7 +31,7 @@ const KATEGORIEN = {
     kooperation: { label: "Kooperationen", emoji: "🤝", beschreibung: "Anfragen zu Kooperationen", mitarbeiter: false, farbe: 0x3498db },
     auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: false, farbe: 0xf1c40f },
     anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: false, farbe: 0x9b59b6 },
-    event: { label: "Event anfragen", emoji: "🎉", beschreibung: "Du möchtest ein Event bei uns anfragen", mitarbeiter: false, farbe: 0xe91e63 },
+    event: { label: "Event anfragen", emoji: "🎉", beschreibung: "Du möchtest ein Event bei uns anfragen", mitarbeiter: false, extraRolle: "Eventmanagement", farbe: 0xe91e63 },
     bewerbung: { label: "Bewerbung", emoji: "📝", beschreibung: "Bewerbung bei Diamond Taxi", mitarbeiter: false, farbe: 0x2ecc71 }
 };
 
@@ -46,13 +47,23 @@ function logoDatei() {
 // Sendet eine Nachricht mit Logo. Hängt der Upload (>20 Sek.) oder schlägt er fehl, geht sie ohne Logo raus.
 async function sendeMitLogo(channel, payload) {
 
-    try {
-        return await Promise.race([
-            channel.send({ ...payload, files: [logoDatei()] }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("Logo-Upload Timeout")), 20000))
-        ]);
-    } catch (error) {
-        console.error("Senden mit Logo fehlgeschlagen, sende ohne Logo:", error.message);
+    let letzterFehler;
+
+    for (const wartezeit of [60000]) {
+        try {
+            return await Promise.race([
+                channel.send({ ...payload, files: [logoDatei()] }),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("Logo-Upload Timeout")), wartezeit))
+            ]);
+        } catch (error) {
+            letzterFehler = error;
+            console.error(`Senden mit Logo fehlgeschlagen (${wartezeit / 1000}s-Versuch):`, error.message);
+        }
+    }
+
+    {
+        const error = letzterFehler;
+        console.error("Senden mit Logo endgültig fehlgeschlagen, sende ohne Logo:", error.message);
 
         const embeds = (payload.embeds || []).map(e => EmbedBuilder.from(e).setImage(null).setThumbnail(null));
         return channel.send({ ...payload, embeds });
@@ -71,7 +82,10 @@ function istLeitung(member) {
 
 function darfBearbeiten(member, typ) {
     if (istLeitung(member)) return true;
-    return !!(KATEGORIEN[typ] && KATEGORIEN[typ].mitarbeiter && member.roles.cache.has(config.mitarbeiterRolle));
+    const k = KATEGORIEN[typ];
+    if (!k) return false;
+    if (k.extraRolle && member.roles.cache.has(config.zusatzRollen[k.extraRolle])) return true;
+    return !!(k.mitarbeiter && member.roles.cache.has(config.mitarbeiterRolle));
 }
 
 function parseTopic(topic) {
@@ -141,6 +155,10 @@ function berechtigungen(guild, typ, uid) {
         liste.push({ id: config.mitarbeiterRolle, allow: erlaubt });
     }
 
+    if (KATEGORIEN[typ].extraRolle) {
+        liste.push({ id: config.zusatzRollen[KATEGORIEN[typ].extraRolle], allow: erlaubt });
+    }
+
     return liste;
 }
 
@@ -160,6 +178,8 @@ function ticketButtons(typ, eingestellt) {
                 .setDisabled(!!eingestellt)
         );
     }
+
+    buttons.push(new ButtonBuilder().setCustomId("tk_add").setLabel("Person hinzufügen").setEmoji("👥").setStyle(ButtonStyle.Secondary));
 
     buttons.push(new ButtonBuilder().setCustomId("tk_close").setLabel("Schließen").setEmoji("🔒").setStyle(ButtonStyle.Danger));
 
@@ -351,9 +371,10 @@ async function erstelleSupportTicket(interaction, typ) {
         .setTimestamp();
 
     const pingRolle = k.mitarbeiter ? config.mitarbeiterRolle : config.leitungRolle;
+    const extraPing = k.extraRolle ? ` <@&${config.zusatzRollen[k.extraRolle]}>` : "";
 
     const msg = await kanal.send({
-        content: `<@${user.id}> <@&${pingRolle}>`,
+        content: `<@${user.id}> <@&${pingRolle}>${extraPing}`,
         embeds: [embed],
         components: [ticketButtons(typ, false)]
     });
@@ -654,6 +675,20 @@ async function schliesseTicket(guild, channel, schliesserId, betreuerId) {
 }
 
 
+// Wenn jemand den Server verlässt: alle seine Tickets schließen/löschen (Verlauf kommt ins Ticket-Log)
+async function loescheTicketsVon(guild, uid) {
+
+    const kanaele = guild.channels.cache.filter(c => {
+        const t = parseTopic(c.topic);
+        return t && t.uid === uid;
+    });
+
+    for (const kanal of kanaele.values()) {
+        await schliesseTicket(guild, kanal, guild.client.user.id, "0");
+    }
+}
+
+
 async function handleKomponente(interaction, aktualisiereTeamliste) {
 
     const id = interaction.customId;
@@ -673,9 +708,44 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
         return erstelleBewerbung(interaction);
     }
 
+    // ----- Person zum Ticket hinzufügen -----
+    if (interaction.isUserSelectMenu() && id === "tk_addsel") {
+
+        const t = parseTopic(interaction.channel?.topic);
+
+        if (!t || !darfBearbeiten(interaction.member, t.typ)) {
+            return interaction.update({ content: "❌ Das dürfen nur Mitarbeiter mit Zugriff auf dieses Ticket.", components: [] });
+        }
+
+        for (const uid of interaction.values) {
+            await interaction.channel.permissionOverwrites.edit(uid, {
+                ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true
+            });
+        }
+
+        await interaction.update({ content: "✅ Hinzugefügt.", components: [] });
+
+        return interaction.channel.send(`👥 ${interaction.values.map(u => `<@${u}>`).join(", ")} wurde(n) von <@${interaction.user.id}> zum Ticket hinzugefügt.`);
+    }
+
     if (!interaction.isButton()) return;
 
     const topic = parseTopic(interaction.channel?.topic);
+
+    if (id === "tk_add") {
+
+        if (!topic || !darfBearbeiten(interaction.member, topic.typ)) {
+            return interaction.reply({ content: "❌ Das dürfen nur Mitarbeiter mit Zugriff auf dieses Ticket.", ephemeral: true });
+        }
+
+        return interaction.reply({
+            content: "👥 Wen möchtest du zum Ticket hinzufügen?",
+            components: [new ActionRowBuilder().addComponents(
+                new UserSelectMenuBuilder().setCustomId("tk_addsel").setPlaceholder("Person(en) auswählen").setMinValues(1).setMaxValues(5)
+            )],
+            ephemeral: true
+        });
+    }
 
     // ----- Übernehmen -----
     if (id === "tk_claim") {
@@ -803,4 +873,4 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
 }
 
 
-module.exports = { handleBefehl, handleKomponente, handleNachricht };
+module.exports = { handleBefehl, handleKomponente, handleNachricht, loescheTicketsVon };

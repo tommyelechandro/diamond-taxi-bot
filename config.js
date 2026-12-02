@@ -171,7 +171,6 @@ module.exports = {
 
     abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3 },
 
-    willkommen: { ankunftKanal: "", abflugKanal: "" },       // leer = Kanal mit "ankunft" / "abflug" im Namen
 
     zusatzRollen: { "Eventmanagement": "1577227237898453033" },   // Zusatzrollen bei /einstellung und /beförderung
 

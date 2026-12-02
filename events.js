@@ -881,6 +881,65 @@ async function leitungsGespraech(interaction) {
 }
 
 
+// Mitarbeiter hat den Server verlassen
+async function mitarbeiterVerlassen(member) {
+
+    const guild = member.guild;
+    if (guild.id !== config.serverId || member.user?.bot) return;
+
+    const uid = member.id;
+
+    // Offene Tickets der Person löschen (Verlauf bleibt im Ticket-Log)
+    try {
+        await tickets.loescheTicketsVon(guild, uid);
+    } catch (error) {
+        console.error("Tickets beim Austritt löschen fehlgeschlagen:", error.message);
+    }
+
+    const akteKanal = akten.findeAkte(guild, uid);
+    const warMitarbeiter =
+        member.roles?.cache?.has(config.mitarbeiterRolle) ||
+        Object.values(config.rollen).some(id => member.roles?.cache?.has(id)) ||
+        (akteKanal && akteKanal.parentId === config.akten.kategorie);
+
+    if (!warMitarbeiter) return;
+
+    const rang = Object.keys(config.rollen).find(n => member.roles?.cache?.has(config.rollen[n])) || "unbekannt";
+    const name = member.displayName || member.user?.username || uid;
+
+    const bezahlt = await sanktionen.markiereAlleBezahlt(guild, uid);
+
+    await akten.schliesse(guild, uid, "Hat den Server verlassen (automatische Kündigung)");
+
+    const embed = new EmbedBuilder()
+        .setTitle("🚪 Mitarbeiter hat den Server verlassen")
+        .setColor(0xc0392b)
+        .setDescription(
+            `**${name}** (<@${uid}>, Rang: **${rang}**) hat den Discord verlassen und wurde **automatisch gekündigt**.\n` +
+            `Die Personalakte wurde in „Geschlossene Akten“ verschoben.` +
+            (bezahlt > 0 ? `\n${bezahlt} offene Sanktion(en) wurden automatisch als bezahlt markiert.` : "")
+        )
+        .setTimestamp();
+
+    if (akteKanal) {
+        await akteKanal.send({ content: `<@&${config.leitungRolle}>`, embeds: [embed] }).catch(() => {});
+    }
+
+    try {
+        const leitungKanal = await guild.channels.fetch(config.berichte.kanal);
+        await leitungKanal.send({ content: `<@&${config.leitungRolle}>`, embeds: [embed] });
+    } catch (error) {
+        syslog.log(guild, "Austritt: Leitung nicht informiert", error.message);
+    }
+
+    try {
+        await aktualisiereTeamliste(guild);
+    } catch (error) {
+        console.error("Teamliste-Update fehlgeschlagen:", error.message);
+    }
+}
+
+
 const handleInteraction = async (interaction) => {
 
     if (!interaction.isChatInputCommand() && !interaction.isStringSelectMenu() && !interaction.isUserSelectMenu() && !interaction.isButton() && !interaction.isModalSubmit()) return;
@@ -1641,6 +1700,7 @@ const handleInteraction = async (interaction) => {
             }
 
             await akten.schliesse(interaction.guild, user.id, grund);
+            await sanktionen.markiereAlleBezahlt(interaction.guild, user.id);
 
             return;
         }
@@ -1692,6 +1752,7 @@ handleInteraction.handleNachricht = async message => {
 };
 handleInteraction.ladeFahrtenbuch = fahrtenbuch.lade;
 handleInteraction.kooperationTick = kooperation.tick;
+handleInteraction.mitarbeiterVerlassen = mitarbeiterVerlassen;
 handleInteraction.aktualisiereAbmeldearchiv = abmeldearchiv.aktualisiere;
 handleInteraction.aktualisiereHausverbote = hausverbot.aktualisiereListe;
 handleInteraction.ausbilderWochenAbfrage = ausbilder.wochenAbfrage;
