@@ -125,6 +125,12 @@ client.once("ready", async () => {
         }
 
         try {
+            if (handleEvents.aktualisiereAbmeldearchiv) await handleEvents.aktualisiereAbmeldearchiv(guild);
+        } catch (error) {
+            console.error("Abmelde-Archiv-Update fehlgeschlagen:", error.message);
+        }
+
+        try {
             if (handleEvents.aktualisiereHausverbote) await handleEvents.aktualisiereHausverbote(guild);
         } catch (error) {
             console.error("Hausverbotsliste fehlgeschlagen:", error.message);
@@ -259,6 +265,10 @@ if (process.env.RENDER_EXTERNAL_URL) {
 
 }
 
+
+
+client.on("guildMemberAdd", member => require("./willkommen.js").beiBeitritt(member).catch(e => console.error("Beitritt:", e.message)));
+client.on("guildMemberRemove", member => require("./willkommen.js").beiAustritt(member).catch(e => console.error("Austritt:", e.message)));
 
 
 client.on(

@@ -8,7 +8,7 @@ module.exports = {
     leitungRolle: "1489698355507499169",
 
     // Bürgerrolle: wird vom Bot NIEMALS entfernt oder verändert.
-    bürgerRolle: "1458078659113128090",
+    bürgerRolle: "1577227690988146871",
 
     // Kanäle
     teamUpdateKanal: "1457892182793916427",
@@ -166,6 +166,16 @@ module.exports = {
             { key: "T2", name: "Taxi 2", emoji: "🚕" }
         ]
     },
+
+    auftragsbuch: { kanal: "1457893080463184084", logKanal: "1577564595982434304" },
+
+    abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3 },
+
+    willkommen: { ankunftKanal: "", abflugKanal: "" },       // leer = Kanal mit "ankunft" / "abflug" im Namen
+
+    zusatzRollen: { "Eventmanagement": "1577227237898453033" },   // Zusatzrollen bei /einstellung und /beförderung
+
+    leitungsgespraechKanal: "1576879221274320988",
 
     maxStrikes: 3,          // bei diesem Stand: automatische Kündigung
     strikeAblaufTage: 14,   // Strikes laufen ab; so lange zählen auch frühere Verstöße für die Stufe

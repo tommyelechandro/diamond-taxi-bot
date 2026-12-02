@@ -18,6 +18,8 @@ const kummerkasten = require("./kummerkasten.js");
 const hausverbot = require("./hausverbot.js");
 const ausbilder = require("./ausbilder.js");
 const kooperation = require("./kooperation.js");
+const auftragsbuch = require("./auftragsbuch.js");
+const abmeldearchiv = require("./abmeldearchiv.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -839,6 +841,46 @@ async function pruefeGespraechsErinnerungen(guild) {
 // ======================
 // HAUPT-HANDLER
 // ======================
+async function leitungsGespraech(interaction) {
+
+    const leitung = [config.leitungRolle, ...config.leitungsebene].some(id => interaction.member.roles.cache.has(id));
+
+    if (!leitung) {
+        return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    const datum = interaction.options.getString("datum");
+    const uhrzeit = interaction.options.getString("uhrzeit");
+    const thema = interaction.options.getString("thema");
+    const ort = interaction.options.getString("ort") || "Zentrale";
+
+    const kanal = await interaction.guild.channels.fetch(config.leitungsgespraechKanal);
+
+    const nachricht = await kanal.send({
+        content: `<@&${config.leitungRolle}>`,
+        embeds: [new EmbedBuilder()
+            .setTitle("🗓️ Leitungsgespräch")
+            .setColor(0x9b59b6)
+            .addFields(
+                { name: "Datum", value: datum, inline: true },
+                { name: "Uhrzeit", value: `${uhrzeit} Uhr`, inline: true },
+                { name: "Ort", value: ort, inline: true },
+                ...(thema ? [{ name: "Thema", value: thema }] : []),
+                { name: "Angesetzt von", value: `<@${interaction.user.id}>`, inline: true }
+            )
+            .setDescription("Bitte reagiert mit ✅ oder ❌, ob ihr teilnehmen könnt.")
+            .setTimestamp()]
+    });
+
+    await nachricht.react("✅").catch(() => {});
+    await nachricht.react("❌").catch(() => {});
+
+    return interaction.editReply({ content: `✅ Leitungsgespräch wurde in <#${kanal.id}> gepostet.` });
+}
+
+
 const handleInteraction = async (interaction) => {
 
     if (!interaction.isChatInputCommand() && !interaction.isStringSelectMenu() && !interaction.isUserSelectMenu() && !interaction.isButton() && !interaction.isModalSubmit()) return;
@@ -858,6 +900,8 @@ const handleInteraction = async (interaction) => {
                 await tickets.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("kk_")) {
                 await kummerkasten.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ab_done")) {
+                await auftragsbuch.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("ko_")) {
                 await kooperation.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("au_bef")) {
@@ -1105,6 +1149,13 @@ const handleInteraction = async (interaction) => {
                 return interaction.editReply({ content: "❌ Kein Abmeldungs-Kanal in config.js eingetragen." });
             }
 
+            try {
+                await abmeldearchiv.eintragen(interaction.guild, eintrag);
+            } catch (error) {
+                console.error("Abmelde-Archiv fehlgeschlagen:", error.message);
+                syslog.log(interaction.guild, "Abmelde-Archiv fehlgeschlagen", error.message);
+            }
+
             return interaction.editReply({ content: "✅ Deine Abmeldung wurde eingetragen." });
         }
 
@@ -1317,6 +1368,8 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "freigeben") return akten.freigeben(interaction);
         if (interaction.commandName === "self-info") return akten.selfInfo(interaction);
         if (interaction.commandName === "auszahlung") return akten.auszahlungBezahlt(interaction);
+        if (interaction.commandName === "leitungsgespräch") return leitungsGespraech(interaction);
+        if (interaction.commandName === "auftrag") return auftragsbuch.handleBefehl(interaction);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
         if (interaction.commandName === "hausverbot") return hausverbot.ausstellen(interaction);
         if (interaction.commandName === "hausverbotsliste") return hausverbot.liste(interaction);
@@ -1395,6 +1448,11 @@ const handleInteraction = async (interaction) => {
 
             await gebeRang(user, rang);
 
+            const zusatz = interaction.options.getString("zusatzrolle");
+            const zusatzId = zusatz ? config.zusatzRollen[zusatz] : null;
+
+            if (zusatzId) await user.roles.add(zusatzId);
+
 
             try {
                 await user.send(
@@ -1411,7 +1469,7 @@ const handleInteraction = async (interaction) => {
                 .setTitle("🚕💎 Einstellung")
                 .setDescription(
                     `Herzlich willkommen <@${user.id}>!\n\n` +
-                    `Du wurdest als **${rang}** eingestellt.\n\n` +
+                    `Du wurdest als **${rang}** eingestellt` + (zusatz ? ` und trittst zusätzlich dem **${zusatz}** bei.` : ".") + `\n\n` +
                     `**Grund:** ${grund}\n\n` +
                     `Wir wünschen dir viel Erfolg bei Diamond Taxi!`
                 )
@@ -1447,6 +1505,11 @@ const handleInteraction = async (interaction) => {
             await entferneRang(user);
             await gebeRang(user, rang);
 
+            const zusatz = interaction.options.getString("zusatzrolle");
+            const zusatzId = zusatz ? config.zusatzRollen[zusatz] : null;
+
+            if (zusatzId) await user.roles.add(zusatzId);
+
 
             const text =
                 nachricht ||
@@ -1458,7 +1521,7 @@ const handleInteraction = async (interaction) => {
                 .setTitle("🚕💎 Beförderung")
                 .setDescription(
                     `Herzlichen Glückwunsch <@${user.id}>!\n\n` +
-                    `Du wurdest zum **${rang}** befördert.\n\n` +
+                    `Du wurdest zum **${rang}** befördert` + (zusatz ? ` und trittst zusätzlich dem **${zusatz}** bei.` : ".") + `\n\n` +
                     `**Nachricht der Leitung:**\n${text}`
                 )
                 .setTimestamp();
@@ -1540,6 +1603,10 @@ const handleInteraction = async (interaction) => {
 
 
             await entferneRang(user);
+
+            for (const zid of Object.values(config.zusatzRollen)) {
+                if (user.roles.cache.has(zid)) await user.roles.remove(zid);
+            }
 
 
             const mitarbeiter = interaction.guild.roles.cache.get(config.mitarbeiterRolle);
@@ -1625,6 +1692,7 @@ handleInteraction.handleNachricht = async message => {
 };
 handleInteraction.ladeFahrtenbuch = fahrtenbuch.lade;
 handleInteraction.kooperationTick = kooperation.tick;
+handleInteraction.aktualisiereAbmeldearchiv = abmeldearchiv.aktualisiere;
 handleInteraction.aktualisiereHausverbote = hausverbot.aktualisiereListe;
 handleInteraction.ausbilderWochenAbfrage = ausbilder.wochenAbfrage;
 handleInteraction.pruefeGespraechsErinnerungen = pruefeGespraechsErinnerungen;

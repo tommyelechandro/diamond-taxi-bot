@@ -73,6 +73,13 @@ async function holeAbgemeldete(guild) {
         console.error("Abmeldeliste konnte nicht gelesen werden:", error.message);
     }
 
+    // Abmelde-Archiv (inkl. 3 Tage Schonfrist nach dem Ende)
+    try {
+        for (const id of await require("./abmeldearchiv.js").aktiveIds(guild)) ids.add(id);
+    } catch (error) {
+        console.error("Abmelde-Archiv konnte nicht gelesen werden:", error.message);
+    }
+
     return ids;
 }
 

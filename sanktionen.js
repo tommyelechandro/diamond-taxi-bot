@@ -395,7 +395,8 @@ async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
     const ids = [...new Set([
         ...Object.values(config.rollen),
         config.mitarbeiterRolle,
-        config.leitungRolle
+        config.leitungRolle,
+        ...Object.values(config.zusatzRollen)
     ])].filter(id => id !== config["bürgerRolle"] && member.roles.cache.has(id));
 
     try {

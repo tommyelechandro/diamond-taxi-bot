@@ -38,6 +38,10 @@ module.exports = [
         )
         .addStringOption(option =>
             option.setName("grund").setDescription("Grund der Einstellung").setRequired(true)
+        )
+        .addStringOption(option =>
+            option.setName("zusatzrolle").setDescription("Zusätzliche Rolle (z. B. Eventmanagement)").setRequired(false)
+                .addChoices(...Object.keys(require("./config.js").zusatzRollen).map(n => ({ name: n, value: n })))
         ),
 
 
@@ -55,6 +59,10 @@ module.exports = [
         )
         .addStringOption(option =>
             option.setName("lob").setDescription("Automatische Nachricht auswählen").setRequired(false).addChoices(...lobAuswahl)
+        )
+        .addStringOption(option =>
+            option.setName("zusatzrolle").setDescription("Zusätzliche Rolle (z. B. Eventmanagement)").setRequired(false)
+                .addChoices(...Object.keys(require("./config.js").zusatzRollen).map(n => ({ name: n, value: n })))
         ),
 
 
@@ -350,6 +358,30 @@ module.exports = [
         .setName("kummerkasten")
         .setDescription("Kummerkasten (nur Leitungsebene)")
         .addSubcommand(sub => sub.setName("senden").setDescription("Kummerkasten-Panel mit Button in diesen Kanal senden")),
+
+
+    new SlashCommandBuilder()
+        .setName("leitungsgespräch")
+        .setDescription("Gespräch für die Leitungsebene ansetzen (nur Leitungsebene)")
+        .addStringOption(o => o.setName("datum").setDescription("Datum, z. B. 05.12.").setRequired(true))
+        .addStringOption(o => o.setName("uhrzeit").setDescription("Uhrzeit, z. B. 20:00").setRequired(true))
+        .addStringOption(o => o.setName("thema").setDescription("Worum geht es?").setRequired(false).setMaxLength(1000))
+        .addStringOption(o => o.setName("ort").setDescription("Wo? (Standard: Zentrale)").setRequired(false)),
+
+
+    new SlashCommandBuilder()
+        .setName("auftrag")
+        .setDescription("Neuen Auftrag / eine Reservierung ins Auftragsbuch eintragen")
+        .addStringOption(o => o.setName("titel").setDescription("z. B. Hochzeit am Dienstag den 01.12.2026!").setRequired(true).setMaxLength(200))
+        .addStringOption(o => o.setName("ansprechpartner").setDescription("Name des Ansprechpartners").setRequired(true).setMaxLength(100))
+        .addStringOption(o => o.setName("telefon").setDescription("Telefonnummer").setRequired(true).setMaxLength(50))
+        .addStringOption(o => o.setName("uhrzeit").setDescription("z. B. 21 Uhr").setRequired(true).setMaxLength(100))
+        .addStringOption(o => o.setName("ort").setDescription("z. B. 1014 Braut abholen").setRequired(true).setMaxLength(200))
+        .addStringOption(o => o.setName("fahrzeuge").setDescription("z. B. 1 mal Stretch Limo in Weiß").setRequired(true).setMaxLength(200))
+        .addStringOption(o => o.setName("preis").setDescription("Gesamtpreis, z. B. 500.000$").setRequired(true).setMaxLength(100))
+        .addStringOption(o => o.setName("art").setDescription("Art des Auftrags (Standard: Reservierung)").setRequired(false)
+            .addChoices({ name: "Reservierung", value: "Reservierung" }, { name: "Auftrag", value: "Auftrag" }, { name: "Event", value: "Event" }))
+        .addStringOption(o => o.setName("info").setDescription("Zusätzliche Infos (optional)").setRequired(false).setMaxLength(500)),
 
 
     new SlashCommandBuilder()

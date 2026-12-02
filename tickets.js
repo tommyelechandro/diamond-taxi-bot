@@ -28,8 +28,9 @@ const cfg = config.tickets;
 const KATEGORIEN = {
     beschwerde: { label: "Beschwerden", emoji: "📣", beschreibung: "Du möchtest dich beschweren", mitarbeiter: false, farbe: 0xe74c3c },
     kooperation: { label: "Kooperationen", emoji: "🤝", beschreibung: "Anfragen zu Kooperationen", mitarbeiter: false, farbe: 0x3498db },
-    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: true, farbe: 0xf1c40f },
-    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: true, farbe: 0x9b59b6 },
+    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: false, farbe: 0xf1c40f },
+    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: false, farbe: 0x9b59b6 },
+    event: { label: "Event anfragen", emoji: "🎉", beschreibung: "Du möchtest ein Event bei uns anfragen", mitarbeiter: false, farbe: 0xe91e63 },
     bewerbung: { label: "Bewerbung", emoji: "📝", beschreibung: "Bewerbung bei Diamond Taxi", mitarbeiter: false, farbe: 0x2ecc71 }
 };
 
@@ -199,17 +200,18 @@ async function sendeSupportPanel(interaction) {
             "Wähle unten den **Grund** aus – dein Ticket wird sofort für dich erstellt.\n\n" +
             "📣 **Beschwerden** – nur die Leitung sieht dein Ticket\n" +
             "🤝 **Kooperationen** – nur die Leitung sieht dein Ticket\n" +
-            "📦 **Aufträge** – Team & Leitung\n" +
-            "💬 **Andere Anliegen** – Team & Leitung"
+            "📦 **Aufträge** – nur die Leitung sieht dein Ticket\n" +
+            "💬 **Andere Anliegen** – nur die Leitung sieht dein Ticket\n" +
+            "🎉 **Event anfragen** – nur die Leitung sieht dein Ticket"
         )
         .setImage("attachment://logo.png")
-        .setFooter({ text: "Dein Ticket ist nur für dich und das Team sichtbar." });
+        .setFooter({ text: "Dein Ticket ist nur für dich und die Leitungsebene sichtbar." });
 
     const menu = new StringSelectMenuBuilder()
         .setCustomId("tk_select")
         .setPlaceholder("Grund für dein Ticket wählen …")
         .addOptions(
-            ["beschwerde", "kooperation", "auftrag", "anliegen"].map(key => ({
+            ["beschwerde", "kooperation", "auftrag", "anliegen", "event"].map(key => ({
                 label: KATEGORIEN[key].label,
                 description: KATEGORIEN[key].beschreibung,
                 value: key,
