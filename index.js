@@ -267,8 +267,17 @@ if (process.env.RENDER_EXTERNAL_URL) {
 
 
 
-client.on("guildMemberAdd", member => require("./willkommen.js").beiBeitritt(member).catch(e => console.error("Beitritt:", e.message)));
-client.on("guildMemberRemove", member => require("./willkommen.js").beiAustritt(member).catch(e => console.error("Austritt:", e.message)));
+const willkommen = require("./willkommen.js");
+
+client.on("guildMemberAdd", async member => {
+    console.log(`[Willkommen] Beitritt erkannt: ${member.user.tag} (Server ${member.guild.id})`);
+    try { await willkommen.beiBeitritt(member); } catch (e) { console.error("[Willkommen] Beitritt fehlgeschlagen:", e); }
+});
+
+client.on("guildMemberRemove", async member => {
+    console.log(`[Willkommen] Austritt erkannt: ${member.user?.tag} (Server ${member.guild.id})`);
+    try { await willkommen.beiAustritt(member); } catch (e) { console.error("[Willkommen] Austritt fehlgeschlagen:", e); }
+});
 
 
 client.on(

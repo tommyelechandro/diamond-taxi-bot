@@ -37,10 +37,16 @@ async function senden(kanal, embed, inhalt) {
 
 async function beiBeitritt(member) {
 
-    if (member.guild.id !== config.serverId || member.user.bot) return;
+    if (member.guild.id !== config.serverId) {
+        console.log(`[Willkommen] Ignoriert: Server ${member.guild.id} ist nicht config.serverId (${config.serverId})`);
+        return;
+    }
+
+    if (member.user.bot) return;
 
     try {
         await member.roles.add(config.bürgerRolle, "Neues Mitglied");
+        console.log(`[Willkommen] Bürger-Rolle vergeben an ${member.user.tag}`);
     } catch (error) {
         console.error("Bürger-Rolle konnte nicht vergeben werden:", error.message);
         syslog.log(member.guild, "Bürger-Rolle nicht vergeben", `${member.user.tag}: ${error.message}\nBot-Rolle muss über der Bürger-Rolle stehen.`);
@@ -48,7 +54,12 @@ async function beiBeitritt(member) {
 
     try {
         const kanal = findeKanal(member.guild, config.willkommen.ankunftKanal, "ankunft");
-        if (!kanal) return;
+
+        if (!kanal) {
+            console.log("[Willkommen] Kein Kanal mit \"ankunft\" im Namen gefunden – bitte ID in config.js eintragen.");
+            syslog.log(member.guild, "Willkommen: Ankunft-Kanal nicht gefunden", "Trage die Kanal-ID in config.js unter willkommen.ankunftKanal ein.");
+            return;
+        }
 
         const embed = new EmbedBuilder()
             .setTitle("Willkommen beim Diamond Taxi!")
@@ -73,7 +84,11 @@ async function beiAustritt(member) {
 
     try {
         const kanal = findeKanal(member.guild, config.willkommen.abflugKanal, "abflug");
-        if (!kanal) return;
+
+        if (!kanal) {
+            console.log("[Willkommen] Kein Kanal mit \"abflug\" im Namen gefunden – bitte ID in config.js eintragen.");
+            return;
+        }
 
         const embed = new EmbedBuilder()
             .setTitle(`Tschüss ${member.user.username}`)
