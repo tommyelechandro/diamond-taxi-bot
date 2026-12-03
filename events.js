@@ -20,6 +20,7 @@ const ausbilder = require("./ausbilder.js");
 const kooperation = require("./kooperation.js");
 const auftragsbuch = require("./auftragsbuch.js");
 const abmeldearchiv = require("./abmeldearchiv.js");
+const werbung = require("./werbung.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -326,7 +327,7 @@ async function setzeGeburtstag(guild, userId, tag, monat) {
     const embed = new EmbedBuilder()
         .setTitle("🎂 Diamond Taxi – Geburtstagsliste")
         .setColor(0xf1c40f)
-        .setDescription("Trag deinen Geburtstag mit `/geburtstag` ein – der Bot gratuliert automatisch am richtigen Tag!")
+        .setDescription("Trag deinen Geburtstag mit `/geburtstag` ein – du kannst auch den Geburtstag von Kollegen eintragen (Option „person“). Der Bot gratuliert automatisch am richtigen Tag!")
         .addFields({
             name: "Geburtstage",
             value: baueListenFeld(eintraege) || "Noch keine Einträge."
@@ -347,7 +348,20 @@ async function pruefeGeburtstage(guild) {
     try {
 
         const daten = await findeGeburtstagsListe(guild);
-        if (!daten || !daten.liste) return;
+        if (!daten) return;
+
+        // Liste automatisch anlegen, falls sie im Kanal noch nicht existiert
+        if (!daten.liste) {
+            daten.liste = await daten.kanal.send({
+                embeds: [new EmbedBuilder()
+                    .setTitle("🎂 Diamond Taxi – Geburtstagsliste")
+                    .setColor(0xf1c40f)
+                    .setDescription("Trag deinen Geburtstag mit `/geburtstag` ein – du kannst auch den Geburtstag von Kollegen eintragen (Option „person“). Der Bot gratuliert automatisch am richtigen Tag!")
+                    .addFields({ name: "Geburtstage", value: "Noch keine Einträge." })
+                    .setFooter({ text: GEBURTSTAGS_MARKER })
+                    .setTimestamp()]
+            });
+        }
 
         const eintraege = parseListenFeld(daten.liste.embeds[0].fields[0]?.value);
 
@@ -1049,8 +1063,17 @@ const handleInteraction = async (interaction) => {
             await interaction.deferReply({ ephemeral: true });
 
             try {
-                await setzeGeburtstag(interaction.guild, interaction.user.id, geparst.tag, geparst.monat);
-                return interaction.editReply({ content: "✅ Dein Geburtstag wurde gespeichert!" });
+                const person = interaction.options.getUser("person") || interaction.user;
+
+                if (person.bot) return interaction.editReply({ content: "❌ Für Bots geht das nicht." });
+
+                await setzeGeburtstag(interaction.guild, person.id, geparst.tag, geparst.monat);
+
+                return interaction.editReply({
+                    content: person.id === interaction.user.id
+                        ? "✅ Dein Geburtstag wurde gespeichert!"
+                        : `✅ Der Geburtstag von <@${person.id}> wurde eingetragen!`
+                });
             } catch (error) {
                 return interaction.editReply({ content: "❌ Fehler: " + error.message });
             }
@@ -1429,6 +1452,7 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "auszahlung") return akten.auszahlungBezahlt(interaction);
         if (interaction.commandName === "leitungsgespräch") return leitungsGespraech(interaction);
         if (interaction.commandName === "auftrag") return auftragsbuch.handleBefehl(interaction);
+        if (interaction.commandName === "werbung") return werbung.handleBefehl(interaction);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
         if (interaction.commandName === "hausverbot") return hausverbot.ausstellen(interaction);
         if (interaction.commandName === "hausverbotsliste") return hausverbot.liste(interaction);
@@ -1752,6 +1776,7 @@ handleInteraction.handleNachricht = async message => {
 };
 handleInteraction.ladeFahrtenbuch = fahrtenbuch.lade;
 handleInteraction.kooperationTick = kooperation.tick;
+handleInteraction.werbungCheck = werbung.check;
 handleInteraction.mitarbeiterVerlassen = mitarbeiterVerlassen;
 handleInteraction.aktualisiereAbmeldearchiv = abmeldearchiv.aktualisiere;
 handleInteraction.aktualisiereHausverbote = hausverbot.aktualisiereListe;

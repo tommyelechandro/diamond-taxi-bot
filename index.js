@@ -139,6 +139,12 @@ client.once("ready", async () => {
         }
 
         try {
+            if (handleEvents.werbungCheck) await handleEvents.werbungCheck(guild);
+        } catch (error) {
+            console.error("Werbung-Check fehlgeschlagen:", error.message);
+        }
+
+        try {
             if (handleEvents.aktualisiereHausverbote) await handleEvents.aktualisiereHausverbote(guild);
         } catch (error) {
             console.error("Hausverbotsliste fehlgeschlagen:", error.message);

@@ -133,7 +133,10 @@ module.exports = [
         .setName("geburtstag")
         .setDescription("Speichert deinen Geburtstag für die automatische Glückwunsch-Erinnerung")
         .addStringOption(option =>
-            option.setName("datum").setDescription("Dein Geburtstag im Format TT.MM, z. B. 24.12").setRequired(true)
+            option.setName("datum").setDescription("Geburtstag im Format TT.MM, z. B. 24.12").setRequired(true)
+        )
+        .addUserOption(option =>
+            option.setName("person").setDescription("Für wen? (leer lassen = für dich selbst)").setRequired(false)
         ),
 
 
@@ -382,6 +385,12 @@ module.exports = [
         .addStringOption(o => o.setName("art").setDescription("Art des Auftrags (Standard: Reservierung)").setRequired(false)
             .addChoices({ name: "Reservierung", value: "Reservierung" }, { name: "Auftrag", value: "Auftrag" }, { name: "Event", value: "Event" }))
         .addStringOption(o => o.setName("info").setDescription("Zusätzliche Infos (optional)").setRequired(false).setMaxLength(500)),
+
+
+    new SlashCommandBuilder()
+        .setName("werbung")
+        .setDescription("Werbung (nur Leitungsebene)")
+        .addSubcommand(sub => sub.setName("senden").setDescription("Sofort eine zufällige Anzeige in den Werbe-Kanal posten")),
 
 
     new SlashCommandBuilder()

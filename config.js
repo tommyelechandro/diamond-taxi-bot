@@ -13,7 +13,7 @@ module.exports = {
     // Kanäle
     teamUpdateKanal: "1457892182793916427",
     bewerbungsKanal: "1457892159343558738",
-    geburtstagsKanal: "1529748718360727634",
+    geburtstagsKanal: "1577995228646998097",
     ankuendigungsKanal: "1485668552772948091",
     teambesprechungKanal: "1490706705288396922",
     sanktionsKanal: "1489645535907549235",
@@ -175,6 +175,9 @@ module.exports = {
     zusatzRollen: { "Eventmanagement": "1577227237898453033" },   // Zusatzrollen bei /einstellung und /beförderung
 
     leitungsgespraechKanal: "1576879221274320988",
+
+    // Werbung: der Bot postet automatisch Anzeigen (150 Stück)
+    werbung: { kanal: "1485302402478379018", intervallStunden: 4, vonStunde: 10, bisStunde: 22 },
 
     maxStrikes: 3,          // bei diesem Stand: automatische Kündigung
     strikeAblaufTage: 14,   // Strikes laufen ab; so lange zählen auch frühere Verstöße für die Stufe

@@ -105,7 +105,7 @@ function baueEmbed(st) {
         .setColor(st.fertig ? 0x95a5a6 : 0x9b59b6)
         .setDescription(
             `🕗 **${zt(0)} – ${zt(BL)} Uhr**\n` +
-            `Wir stellen **1 Limousine und 1–2 Taxis**.\n\n` +
+            `Wir stellen **1 Limousine und 1–2 Taxis** (mindestens Limousine + 1 Taxi, 3 Fahrzeuge sind optimal).\n\n` +
             seatZeilen(st) +
             `\n\n💰 Für jede **bestätigte halbe Stunde** gibt es **${c.bonusProBlock.toLocaleString("de-DE")} $** extra.\n` +
             `✅ Alle 30 Minuten kommt eine DM – bestätige, dass du noch vor Ort bist. Ohne Bestätigung wirst du ausgetragen.`
@@ -398,12 +398,15 @@ async function tick(client) {
             if (!st.fertig) {
 
                 const deckung = (c.deckungBisStunde - c.startStunde) * 2;           // Blöcke, die immer besetzt sein müssen
-                const belegt = b => st.seats.some(r => r[b]);
+                // Ausreichend besetzt = mindestens 1 Limousine UND 1 Taxi (das 3. Fahrzeug ist optional)
+                const besetzt = (b, typ) => st.seats.some((r, i) => c.plaetze[i].key.startsWith(typ) && r[b]);
+                const belegt = b => besetzt(b, "L") && besetzt(b, "T");
+                const fehlt = b => [!besetzt(b, "L") && "eine **Limousine**", !besetzt(b, "T") && "ein **Taxi**"].filter(Boolean).join(" und ");
 
                 // Vor dem Start: Erinnerung, falls für den Beginn noch niemand eingetragen ist
                 for (const [key, minVor] of [["r1", 15], ["r2", 5]]) {
                     if (now >= startTs - minVor * MIN && now < startTs && !belegt(0) && !st.alarme.has(key)) {
-                        await alarm(guild, st, key, `⚠️ Die Kooperation beginnt um **${zt(0)} Uhr** und es ist **noch niemand eingetragen**! Bitte tragt euch ein.`);
+                        await alarm(guild, st, key, `⚠️ Die Kooperation beginnt um **${zt(0)} Uhr** und es fehlt noch ${fehlt(0)}! Bitte tragt euch ein.`);
                         geaendert = true;
                     }
                 }
@@ -413,7 +416,7 @@ async function tick(client) {
 
                     if (b === 0) {
                         if (now >= startTs && now < startTs + 30 * MIN && !belegt(0) && !st.alarme.has("a0")) {
-                            await alarm(guild, st, "a0", `⚠️ Es ist **niemand eingetragen**, die Kooperation läuft bereits! Wir brauchen dringend Fahrer.`);
+                            await alarm(guild, st, "a0", `⚠️ Die Kooperation läuft bereits und es fehlt noch ${fehlt(0)}! Wir brauchen dringend Fahrer.`);
                             geaendert = true;
                         }
                         continue;
@@ -426,7 +429,7 @@ async function tick(client) {
                         const gehen = [...new Set(st.seats.map(r => r[b - 1]?.uid).filter(Boolean))];
 
                         await alarm(guild, st, "a" + b,
-                            `⚠️ Ab **${zt(b)} Uhr** ist **noch niemand eingetragen**!` +
+                            `⚠️ Ab **${zt(b)} Uhr** fehlt noch ${fehlt(b)}!` +
                             (gehen.length ? ` ${gehen.map(u => `<@${u}>`).join(", ")} ist um ${zt(b)} Uhr fertig – wir brauchen noch einen anderen Fahrer, der übernimmt.` : ""));
                         geaendert = true;
                     }
