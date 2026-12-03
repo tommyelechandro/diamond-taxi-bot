@@ -394,6 +394,14 @@ module.exports = [
 
 
     new SlashCommandBuilder()
+        .setName("statistik")
+        .setDescription("Monatsstatistik + Fahrer des Monats posten (nur Leitungsebene)")
+        .addStringOption(o => o.setName("zeitraum").setDescription("Welcher Zeitraum?").addChoices(
+            { name: "Letzter Monat", value: "letzter" },
+            { name: "Laufender Monat", value: "laufend" })),
+
+
+    new SlashCommandBuilder()
         .setName("antibot")
         .setDescription("Anti-Bot-Kanal (nur Leitungsebene)")
         .addSubcommand(sub => sub.setName("senden").setDescription("Warn-Nachricht in den Anti-Bot-Kanal senden"))

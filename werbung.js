@@ -1,12 +1,26 @@
 const path = require("path");
-const { EmbedBuilder, AttachmentBuilder } = require("discord.js");
+const { EmbedBuilder, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const config = require("./config.js");
 const syslog = require("./syslog.js");
-const ANZEIGEN = require("./werbung_daten.js");
+const ALT = require("./werbung_daten.js");
+const GEN = require("./werbung_gen.js");
+
+// 150 handgeschriebene + 850 erzeugte = 1000 Anzeigen; Kategorie bestimmt den Button
+const ANZEIGEN = [
+    ...ALT.map(([titel, text], i) => ({ titel, text, kat: i < 60 ? "bewerbung" : "allgemein" })),
+    ...GEN.erzeuge()
+];
+
+const BUTTONS = {
+    bewerbung: { id: "tk_bewerben", label: "Bewerbung", emoji: "📝" },
+    auftrag: { id: "tk_open|auftrag", label: "Auftrag erteilen", emoji: "📦" },
+    event: { id: "tk_open|event", label: "Event anfragen", emoji: "🎉" },
+    kooperation: { id: "tk_open|kooperation", label: "Kooperation anfragen", emoji: "🤝" }
+};
 
 // ======================================================
 // WERBUNG
-// Der Bot postet automatisch Werbe-Anzeigen (150 verschiedene) in den Werbe-Kanal.
+// Der Bot postet automatisch Werbe-Anzeigen (1000 verschiedene, mit Kategorie-Button) in den Werbe-Kanal.
 // Keine Wiederholung der zuletzt gepostenen Anzeigen. Die Nummer steht im Footer ("Anzeige #12").
 // ======================================================
 
@@ -40,7 +54,9 @@ async function poste(guild) {
     const pool = frei.length ? frei : ANZEIGEN.map((_, i) => i + 1);
     const nr = pool[Math.floor(Math.random() * pool.length)];
 
-    const [titel, text] = ANZEIGEN[nr - 1];
+    const { titel, text, kat } = ANZEIGEN[nr - 1];
+    const b = BUTTONS[kat];
+    const components = b ? [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(b.id).setLabel(b.label).setEmoji(b.emoji).setStyle(ButtonStyle.Success))] : [];
 
     const embed = new EmbedBuilder()
         .setTitle(titel)
@@ -51,12 +67,12 @@ async function poste(guild) {
 
     try {
         await Promise.race([
-            kanal.send({ embeds: [embed], files: [new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" })] }),
+            kanal.send({ embeds: [embed], components, files: [new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" })] }),
             new Promise((_, reject) => setTimeout(() => reject(new Error("Logo-Upload Timeout")), 60000))
         ]);
     } catch (error) {
         console.error("Werbung mit Logo fehlgeschlagen, sende ohne Logo:", error.message);
-        await kanal.send({ embeds: [embed.setThumbnail(null)] });
+        await kanal.send({ embeds: [embed.setThumbnail(null)], components });
     }
 
     return nr;

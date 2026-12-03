@@ -181,6 +181,11 @@ client.once("ready", async () => {
                 await handleEvents.posteNachtstunden(guild);
             }
 
+            // am 1. des Monats ab 12 Uhr: Fahrer des Monats + Statistik für den Vormonat
+            if (jetzt.getDate() === 1 && stunde >= 12 && handleEvents.posteMonatsauswertung) {
+                await handleEvents.posteMonatsauswertung(guild);
+            }
+
             // nur sonntags 20 Uhr: Fahrer der Woche + Wochenbericht
             if (wochentag === 0 && stunde === 20) {
                 if (handleEvents.posteFahrerDerWoche) await handleEvents.posteFahrerDerWoche(guild);

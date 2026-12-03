@@ -21,6 +21,7 @@ const kooperation = require("./kooperation.js");
 const auftragsbuch = require("./auftragsbuch.js");
 const abmeldearchiv = require("./abmeldearchiv.js");
 const werbung = require("./werbung.js");
+const monatsbericht = require("./monatsbericht.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -1453,6 +1454,7 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "leitungsgespräch") return leitungsGespraech(interaction);
         if (interaction.commandName === "auftrag") return auftragsbuch.handleBefehl(interaction);
         if (interaction.commandName === "werbung") return werbung.handleBefehl(interaction);
+        if (interaction.commandName === "statistik") return monatsbericht.handleBefehl(interaction, berichtHelfer);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
         if (interaction.commandName === "hausverbot") return hausverbot.ausstellen(interaction);
         if (interaction.commandName === "hausverbotsliste") return hausverbot.liste(interaction);
@@ -1766,6 +1768,7 @@ handleInteraction.sendeSanktionsErinnerungen = sanktionen.sendeFristErinnerungen
 const berichtHelfer = { holeStempelNachrichten, parseStempelNachricht, findeMitgliedNachName, montagDieserWoche };
 handleInteraction.posteAuszahlung = guild => auszahlung.posteAuszahlung(guild, berichtHelfer);
 handleInteraction.posteWochenbericht = guild => berichte.posteWochenbericht(guild, berichtHelfer);
+handleInteraction.posteMonatsauswertung = async guild => { await monatsbericht.posteFahrerDesMonats(guild, berichtHelfer); await monatsbericht.posteStatistik(guild, berichtHelfer); };
 handleInteraction.posteFahrerDerWoche = guild => berichte.posteFahrerDerWoche(guild, berichtHelfer);
 
 // Neue Nachrichten: Anti-Bot-Kanal (Auto-Bann) und Bewerbungs-Tickets (Ausweis-Bilder)
