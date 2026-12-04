@@ -970,6 +970,8 @@ const handleInteraction = async (interaction) => {
                 await sanktionen.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("fb_")) {
                 await fahrtenbuch.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("wb_")) {
+                await werbung.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("tk_")) {
                 await tickets.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("kk_")) {

@@ -699,13 +699,6 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
         return erstelleSupportTicket(interaction, interaction.values[0]);
     }
 
-    // ----- Button unter Werbe-Anzeige: Ticket direkt öffnen -----
-    if (interaction.isButton() && id.startsWith("tk_open|")) {
-        const typ = id.split("|")[1];
-        if (!KATEGORIEN[typ]) return interaction.reply({ content: "❌ Unbekannte Kategorie.", ephemeral: true });
-        return erstelleSupportTicket(interaction, typ);
-    }
-
     // ----- Bewerbung -----
     if (interaction.isButton() && id === "tk_bewerben") {
         return zeigeBewerbungsFormular(interaction);
