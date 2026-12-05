@@ -2,18 +2,16 @@ const path = require("path");
 const { EmbedBuilder, AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require("discord.js");
 const config = require("./config.js");
 const syslog = require("./syslog.js");
-const ALT = require("./werbung_daten.js");
 const GEN = require("./werbung_gen.js");
 
 // 150 handgeschriebene + 850 erzeugte = 1000 Anzeigen; Kategorie bestimmt den Button
-const ANZEIGEN = [
-    ...ALT.map(([titel, text], i) => ({ titel, text, kat: i < 60 ? "bewerbung" : "allgemein" })),
-    ...GEN.erzeuge()
-];
+const ANZEIGEN = GEN.erzeuge();
 
 const KATEGORIEN = {
     bewerbung: { label: "Mitarbeitersuche", emoji: "📝" },
     allgemein: { label: "Allgemeine Werbung", emoji: "🚕" },
+    tag: { label: "Tagwerbung", emoji: "☀️" },
+    nacht: { label: "Nachtwerbung", emoji: "🌙" },
     auftrag: { label: "Aufträge & Limousine", emoji: "🎩" },
     event: { label: "Events", emoji: "🎉" },
     kooperation: { label: "Kooperationen", emoji: "🤝" }
@@ -106,39 +104,20 @@ async function poste(guild, wunschKat, von) {
 
     try {
         await Promise.race([
-            kanal.send({ embeds: [embed], components, files: [new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" })] }),
+            kanal.send({ embeds: [embed], files: [new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" })] }),
             new Promise((_, reject) => setTimeout(() => reject(new Error("Logo-Upload Timeout")), 60000))
         ]);
     } catch (error) {
         console.error("Werbung mit Logo fehlgeschlagen, sende ohne Logo:", error.message);
-        await kanal.send({ embeds: [embed.setThumbnail(null)], components });
+        await kanal.send({ embeds: [embed.setThumbnail(null)] });
     }
 
     return { nr, kat };
 }
 
 // Alle 15 Minuten aufrufen: postet, wenn das Intervall abgelaufen ist (nur zwischen vonStunde und bisStunde)
-async function check(guild) {
-
-    if (!w.kanal || w.kanal === "HIER_KANAL_ID_EINTRAGEN") return;
-
-    const jetzt = new Date();
-    const stunde = jetzt.getHours();
-
-    if (stunde < w.vonStunde || stunde >= w.bisStunde) return;
-
-    try {
-        const { eigene } = await holeLetzte(guild);
-        const letzte = eigene[0] ? eigene[0].createdTimestamp : 0;
-
-        // 10 Min. Toleranz, damit der 15-Minuten-Takt das Intervall nicht verschiebt
-        if (Date.now() - letzte < w.intervallStunden * 3600 * 1000 - 10 * 60 * 1000) return;
-
-        await poste(guild);
-    } catch (error) {
-        console.error("Werbung fehlgeschlagen:", error.message);
-        syslog.log(guild, "Werbung fehlgeschlagen", error.message);
-    }
+async function check() {
+    // Automatische Werbung ist abgeschaltet: Anzeigen kommen nur per Button.
 }
 
 // /werbung senden (Leitung): Panel mit Buttons posten
@@ -151,7 +130,8 @@ async function handleBefehl(interaction) {
     const reihen = [];
     const buttons = Object.entries(KATEGORIEN).map(([k, v]) =>
         new ButtonBuilder().setCustomId(`wb_${k}`).setLabel(v.label).setEmoji(v.emoji).setStyle(ButtonStyle.Primary));
-    reihen.push(new ActionRowBuilder().addComponents(buttons));
+    reihen.push(new ActionRowBuilder().addComponents(buttons.slice(0, 5)));
+    reihen.push(new ActionRowBuilder().addComponents(buttons.slice(5)));
     reihen.push(new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("wb_eigen").setLabel("Eigene Werbung hinzufügen").setEmoji("✍️").setStyle(ButtonStyle.Success)));
 
@@ -160,7 +140,7 @@ async function handleBefehl(interaction) {
         .setColor(0x5dade2)
         .setDescription(
             `Wähle eine Kategorie – der Bot postet sofort eine passende Anzeige in <#${w.kanal}>.\n\n` +
-            "📝 **Mitarbeitersuche** · 🚕 **Allgemeine Werbung** · 🎩 **Aufträge & Limousine** · 🎉 **Events** · 🤝 **Kooperationen**\n\n" +
+            "📝 **Mitarbeitersuche** · 🚕 **Allgemein** · ☀️ **Tag** · 🌙 **Nacht** · 🎩 **Aufträge & Limousine** · 🎉 **Events** · 🤝 **Kooperationen**\n\n" +
             "✍️ Mit **Eigene Werbung hinzufügen** kannst du selbst eine Anzeige einreichen (Titel max. 50, Text max. 200 Zeichen). Sie wird gespeichert und taucht später immer mal wieder auf."
         );
 
@@ -171,6 +151,8 @@ async function handleBefehl(interaction) {
 function kategorieAus(text) {
     const t = (text || "").toLowerCase();
     if (/bewerb|mitarbeit|job|suche/.test(t)) return "bewerbung";
+    if (/nacht/.test(t)) return "nacht";
+    if (/tag/.test(t)) return "tag";
     if (/auftrag|limo/.test(t)) return "auftrag";
     if (/event/.test(t)) return "event";
     if (/koop|partner/.test(t)) return "kooperation";
@@ -187,7 +169,7 @@ async function handleKomponente(interaction) {
             .addComponents(
                 new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("titel").setLabel("Titel (max. 50 Zeichen)").setStyle(TextInputStyle.Short).setMaxLength(60).setRequired(true)),
                 new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("text").setLabel("Beschreibung (max. 200 Zeichen)").setStyle(TextInputStyle.Paragraph).setMaxLength(300).setRequired(true)),
-                new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("kat").setLabel("Kategorie").setPlaceholder("Mitarbeitersuche, Allgemein, Aufträge, Events oder Kooperation").setStyle(TextInputStyle.Short).setRequired(false))
+                new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId("kat").setLabel("Kategorie").setPlaceholder("Mitarbeitersuche, Allgemein, Tag, Nacht, Aufträge, Events, Kooperation").setStyle(TextInputStyle.Short).setRequired(false))
             );
         return interaction.showModal(modal);
     }
@@ -220,10 +202,6 @@ async function handleKomponente(interaction) {
     if (interaction.isButton() && id.startsWith("wb_")) {
         const kat = id.slice(3);
         if (!KATEGORIEN[kat]) return interaction.reply({ content: "❌ Unbekannte Kategorie.", ephemeral: true });
-
-        const letzte = cooldown.get(interaction.user.id) || 0;
-        if (Date.now() - letzte < 15000) return interaction.reply({ content: "⏳ Bitte warte kurz, bevor du die nächste Werbung schaltest.", ephemeral: true });
-        cooldown.set(interaction.user.id, Date.now());
 
         await interaction.deferReply({ ephemeral: true });
         await poste(interaction.guild, kat);
