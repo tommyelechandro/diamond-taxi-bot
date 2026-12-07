@@ -308,4 +308,4 @@ async function posteFahrerDerWoche(guild, d) {
 }
 
 
-module.exports = { posteWochenbericht, posteFahrerDerWoche };
+module.exports = { posteWochenbericht, posteFahrerDerWoche, holeAbgemeldete };

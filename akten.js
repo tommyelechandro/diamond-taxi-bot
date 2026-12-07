@@ -379,7 +379,47 @@ async function pruefeAllesBezahlt(guild, uid) {
     });
 }
 
-// /auszahlung bezahlt
+// Offene Wochen-Beträge (Stunden/Nacht/Casino) einer Person bis cutoff (ms). anwenden=true markiert sie als bezahlt.
+async function wochenOffen(guild, uid, cutoff, anwenden, wer) {
+
+    const kanal = findeAkte(guild, uid);
+    if (!kanal) return { summe: 0, teile: [] };
+
+    const eintraege = await holeEintraege(kanal);
+    let summe = 0;
+    const alle = [];
+
+    for (const w of eintraege.filter(e => e.typ === "woche" && e.ts < cutoff)) {
+
+        const p = w.p.slice();
+        let flags = p[5] || "";
+        const teile = [];
+
+        if (!flags.includes("S") && Number(p[1]) > 0) { teile.push(["Stunden-Sonderzahlung", Number(p[1]), "stunden"]); }
+        if (!flags.includes("N") && Number(p[2]) > 0) { teile.push(["Nachtschicht-Zuschlag", Number(p[2]), "nacht"]); }
+        if (!flags.includes("D") && Number(p[6] || 0) > 0) { teile.push(["Diamond Casino", Number(p[6]), "casino"]); }
+
+        if (!teile.length) continue;
+
+        summe += teile.reduce((x, t) => x + t[1], 0);
+        alle.push(...teile);
+
+        if (anwenden) {
+            for (const f of ["S", "N", "D"]) if (!flags.includes(f)) flags += f;
+            p[5] = flags;
+            await w.msg.edit({ embeds: [EmbedBuilder.from(w.embed).setFooter({ text: [PREFIX, "woche", w.ts, ...p].join("|") })] });
+            for (const [name, betrag, was] of teile) {
+                await post(kanal, "zahlung", Date.now(), [betrag, was], `${name} über **${formatBetrag(betrag)}** wurde bezahlt.\n${wer}`);
+            }
+        }
+    }
+
+    if (anwenden && alle.length) await pruefeAllesBezahlt(guild, uid);
+
+    return { summe, teile: alle };
+}
+
+// /auszahlung bezahlt (alles in einem Befehl: Fahrten, Stunden, Nachtschicht, Casino)
 async function auszahlungBezahlt(interaction) {
 
     if (!istLeitung(interaction.member)) {
@@ -387,57 +427,76 @@ async function auszahlungBezahlt(interaction) {
     }
 
     const ziel = interaction.options.getUser("mitarbeiter");
-    const art = interaction.options.getString("art");
+    const art = interaction.options.getString("art") === "beides" ? "alles" : interaction.options.getString("art");
+    const modus = interaction.options.getString("modus") || "alles";
 
     await interaction.deferReply({ ephemeral: true });
 
     const guild = interaction.guild;
-    const kanal = findeAkte(guild, ziel.id);
+    const fahrtenbuch = require("./fahrtenbuch.js");
+    const zeilen = [];
 
-    if (!kanal) return interaction.editReply({ content: "❌ Für diese Person gibt es keine Personalakte." });
+    // ----- Fahrten -----
+    if (art === "alles" || art === "fahrten") {
 
-    const eintraege = await holeEintraege(kanal);
-    const wochen = eintraege.filter(e => e.typ === "woche");
-    const w = wochen[wochen.length - 1];
+        const r = await fahrtenbuch.bezahltFahrten(interaction, ziel, art === "fahrten" ? modus : "alles");
 
-    if (!w) return interaction.editReply({ content: "❌ Es gibt noch keine Wochen-Auszahlung für diese Person." });
+        if (r.auswahlGezeigt) return;   // manuelle Auswahl läuft über das Menü
 
-    const p = w.p.slice();
-    let flags = p[5] || "";
-    const stunden = Number(p[1]);
-    const nacht = Number(p[2]);
-
-    const setze = [];
-    if ((art === "stunden" || art === "beides") && !flags.includes("S")) { flags += "S"; if (stunden > 0) setze.push(["Stunden-Sonderzahlung", stunden, "stunden"]); }
-    if ((art === "nacht" || art === "beides") && !flags.includes("N")) { flags += "N"; if (nacht > 0) setze.push(["Nachtschicht-Zuschlag", nacht, "nacht"]); }
-
-    const casino = Number(p[6] || 0);
-
-    if ((art === "casino" || art === "beides") && !flags.includes("D")) { flags += "D"; if (casino > 0) setze.push(["Diamond Casino", casino, "casino"]); }
-
-    p[5] = flags;
-    await w.msg.edit({ embeds: [EmbedBuilder.from(w.embed).setFooter({ text: [PREFIX, "woche", w.ts, ...p].join("|") })] });
-
-    for (const [name, betrag, was] of setze) {
-        await post(kanal, "zahlung", Date.now(), [betrag, was],
-            `${name} über **${formatBetrag(betrag)}** wurde bezahlt.\nBestätigt von <@${interaction.user.id}>.`);
+        zeilen.push(r.anzahl > 0
+            ? `🚖 ${r.anzahl} Fahrt(en) bezahlt (Bonus ${formatBetrag(r.bonus)}, Abgabe ${formatBetrag(r.abgabe)})`
+            : "🚖 Keine offenen Fahrten.");
     }
 
-    const summe = setze.reduce((a, s) => a + s[1], 0);
+    // ----- Wochen-Beträge -----
+    if (art !== "fahrten") {
 
-    if (summe > 0) {
-        try {
-            await ziel.send(`✅ **Auszahlung bestätigt**\n${setze.map(s => `${s[0]}: **${formatBetrag(s[1])}**`).join("\n")}`);
-        } catch (error) { /* DMs aus */ }
+        const kanal = findeAkte(guild, ziel.id);
+
+        if (!kanal) {
+            zeilen.push("❌ Keine Personalakte vorhanden (Stunden/Nacht/Casino nicht markiert).");
+        } else {
+
+            const eintraege = await holeEintraege(kanal);
+            const wochen = eintraege.filter(e => e.typ === "woche");
+            const w = wochen[wochen.length - 1];
+
+            if (!w) {
+                zeilen.push("ℹ️ Es gibt noch keine Wochen-Auszahlung für diese Person.");
+            } else {
+
+                const p = w.p.slice();
+                let flags = p[5] || "";
+                const setze = [];
+
+                if ((art === "stunden" || art === "alles") && !flags.includes("S")) { flags += "S"; if (Number(p[1]) > 0) setze.push(["Stunden-Sonderzahlung", Number(p[1]), "stunden"]); }
+                if ((art === "nacht" || art === "alles") && !flags.includes("N")) { flags += "N"; if (Number(p[2]) > 0) setze.push(["Nachtschicht-Zuschlag", Number(p[2]), "nacht"]); }
+                if ((art === "casino" || art === "alles") && !flags.includes("D")) { flags += "D"; if (Number(p[6] || 0) > 0) setze.push(["Diamond Casino", Number(p[6]), "casino"]); }
+
+                p[5] = flags;
+                await w.msg.edit({ embeds: [EmbedBuilder.from(w.embed).setFooter({ text: [PREFIX, "woche", w.ts, ...p].join("|") })] });
+
+                for (const [name, betrag, was] of setze) {
+                    await post(kanal, "zahlung", Date.now(), [betrag, was],
+                        `${name} über **${formatBetrag(betrag)}** wurde bezahlt.\nBestätigt von <@${interaction.user.id}>.`);
+                }
+
+                if (setze.length > 0) {
+                    try {
+                        await ziel.send(`✅ **Auszahlung bestätigt**\n${setze.map(s => `${s[0]}: **${formatBetrag(s[1])}**`).join("\n")}`);
+                    } catch (error) { /* DMs aus */ }
+                }
+
+                zeilen.push(setze.length > 0
+                    ? `💰 ${setze.map(s => `${s[0]} (${formatBetrag(s[1])})`).join(", ")} bezahlt`
+                    : "💰 Stunden/Nacht/Casino: nichts Neues zu markieren.");
+            }
+
+            await pruefeAllesBezahlt(guild, ziel.id);
+        }
     }
 
-    await pruefeAllesBezahlt(guild, ziel.id);
-
-    return interaction.editReply({
-        content: setze.length > 0
-            ? `✅ Für <@${ziel.id}> als bezahlt markiert: ${setze.map(s => `${s[0]} (${formatBetrag(s[1])})`).join(", ")}.`
-            : "ℹ️ Da gab es nichts Neues zu markieren (schon bezahlt oder 0 $)."
-    });
+    return interaction.editReply({ content: `✅ Für <@${ziel.id}>:\n${zeilen.join("\n")}` });
 }
 
 
@@ -1027,7 +1086,7 @@ async function handleEintragModal(interaction) {
 
 module.exports = {
     legeAn, statusEintrag, schliesse, sanktion, sanktionBezahlt, woche, zahlung, pruefeAllesBezahlt,
-    auszahlungBezahlt, starten, istGestartet, freigeben, selfInfo, eintragBefehl,
+    auszahlungBezahlt, wochenOffen, starten, istGestartet, freigeben, selfInfo, eintragBefehl,
     handleKomponente, handleZurueck, findeAkte, handleEintragAuswahl, handleEintragModal,
     _test: { parse, sammle, volleSeiten }
 };

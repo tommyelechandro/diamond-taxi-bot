@@ -4,6 +4,7 @@ const {
     ButtonBuilder,
     ButtonStyle,
     StringSelectMenuBuilder,
+    UserSelectMenuBuilder,
     ModalBuilder,
     TextInputBuilder,
     TextInputStyle
@@ -370,10 +371,21 @@ function dauerText(key) {
     return "Länger / anderer Preis";
 }
 
-function baueModal(art, dauerKey) {
+// Zwischenschritt: optional einen Ausbilder auswählen (bekommt dieselbe Fahrt + Bonus)
+function ausbilderSchritt(art, dauerKey) {
+    return {
+        content: "👨‍🏫 War ein **Ausbilder** dabei? Dann wähle ihn aus – er bekommt die Fahrt ebenfalls eingetragen (inkl. Bonus). Sonst klicke auf „Ohne Ausbilder“.",
+        components: [
+            zeile([new UserSelectMenuBuilder().setCustomId(`fb_ausb|${art}|${dauerKey}`).setPlaceholder("Ausbilder auswählen").setMinValues(1).setMaxValues(1)]),
+            zeile([new ButtonBuilder().setCustomId(`fb_ohne|${art}|${dauerKey}`).setLabel("Ohne Ausbilder").setEmoji("➡️").setStyle(ButtonStyle.Secondary)])
+        ]
+    };
+}
+
+function baueModal(art, dauerKey, ausId = "0") {
 
     const modal = new ModalBuilder()
-        .setCustomId(`fb_modal|${art}|${dauerKey}`)
+        .setCustomId(`fb_modal|${art}|${dauerKey}|${ausId}`)
         .setTitle(`Neue ${ARTEN[art].label}`.slice(0, 45))
         .addComponents(
             zeile([
@@ -470,7 +482,7 @@ function ziehBonus(uid, art) {
 }
 
 
-async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis) {
+async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis, alsAusbilder = false) {
 
     await lade(guild);
 
@@ -483,9 +495,10 @@ async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis) {
         preis: art === "limousine" ? preis : 0,
         abgabe: art === "limousine" ? Math.round(preis * fb.abgabeAnteil) : 0,
         status: "O",
-        von,
+        von: alsAusbilder ? `${von} (als Ausbilder)` : von,
         nach,
-        dauer: art === "limousine" ? dauerText(dauerKey) : ""
+        dauer: art === "limousine" ? dauerText(dauerKey) : "",
+        ausbilder: alsAusbilder
     };
 
     const kanal = await guild.channels.fetch(fb.logKanal);
@@ -574,6 +587,47 @@ async function markiereBezahlt(guild, trips, bestaetigtVon) {
 }
 
 
+// Fahrten eines Mitarbeiters bezahlen (aufgerufen von /auszahlung bezahlt; Interaction ist schon deferred)
+async function bezahltFahrten(interaction, ziel, modus) {
+
+    await lade(interaction.guild);
+
+    const offen = meineFahrten(ziel.id).filter(t => t.status === "O");
+
+    if (offen.length === 0) return { anzahl: 0, bonus: 0, abgabe: 0 };
+
+    if (modus !== "auswahl") {
+        return markiereBezahlt(interaction.guild, offen, interaction.user.id);
+    }
+
+    // manuell auswählen: älteste 25 offene Fahrten
+    const auswahl = offen.slice(0, 25);
+    const alle = meineFahrten(ziel.id);
+
+    const menu = new StringSelectMenuBuilder()
+        .setCustomId(`fb_paysel|${ziel.id}`)
+        .setPlaceholder("Fahrten auswählen, die bezahlt wurden")
+        .setMinValues(1)
+        .setMaxValues(auswahl.length)
+        .addOptions(auswahl.map(t => ({
+            label: `#${alle.indexOf(t) + 1} ${ARTEN[t.art].emoji} ${datumKurz(t.ts)} · ${t.von} → ${t.nach}`.slice(0, 100),
+            description: (t.art === "limousine"
+                ? `Abgabe ${formatBetrag(t.abgabe)}`
+                : (t.bonus > 0 ? `Bonus ${formatBetrag(t.bonus)}` : "kein Bonus")).slice(0, 100),
+            value: t.id
+        })));
+
+    await interaction.editReply({
+        content:
+            `Welche Fahrten von <@${ziel.id}> wurden bezahlt?` +
+            (offen.length > 25 ? `\n(Es sind ${offen.length} offen – angezeigt werden die ältesten 25.)` : ""),
+        components: [zeile([menu])]
+    });
+
+    return { auswahlGezeigt: true };
+}
+
+
 // ---------- Slash-Befehle ----------
 
 async function handleBefehl(interaction) {
@@ -598,55 +652,6 @@ async function handleBefehl(interaction) {
         return interaction.editReply({ content: `✅ Fahrtenbuch-Panel wurde in <#${kanal.id}> gesendet.` });
     }
 
-    if (sub === "bezahlt") {
-
-        const ziel = interaction.options.getUser("mitarbeiter");
-        const modus = interaction.options.getString("modus") || "alles";
-
-        await interaction.deferReply({ ephemeral: true });
-        await lade(interaction.guild);
-
-        const offen = meineFahrten(ziel.id).filter(t => t.status === "O");
-
-        if (offen.length === 0) {
-            return interaction.editReply({ content: `ℹ️ <@${ziel.id}> hat keine offenen Fahrten.` });
-        }
-
-        if (modus === "alles") {
-
-            const s = await markiereBezahlt(interaction.guild, offen, interaction.user.id);
-
-            return interaction.editReply({
-                content:
-                    `✅ ${s.anzahl} Fahrt(en) von <@${ziel.id}> als bezahlt markiert.\n` +
-                    `Bonus: ${formatBetrag(s.bonus)} · Abgabe an Firma: ${formatBetrag(s.abgabe)}`
-            });
-        }
-
-        // manuell auswählen: älteste 25 offene Fahrten
-        const auswahl = offen.slice(0, 25);
-        const alle = meineFahrten(ziel.id);
-
-        const menu = new StringSelectMenuBuilder()
-            .setCustomId(`fb_paysel|${ziel.id}`)
-            .setPlaceholder("Fahrten auswählen, die bezahlt wurden")
-            .setMinValues(1)
-            .setMaxValues(auswahl.length)
-            .addOptions(auswahl.map(t => ({
-                label: `#${alle.indexOf(t) + 1} ${ARTEN[t.art].emoji} ${datumKurz(t.ts)} · ${t.von} → ${t.nach}`.slice(0, 100),
-                description: (t.art === "limousine"
-                    ? `Abgabe ${formatBetrag(t.abgabe)}`
-                    : (t.bonus > 0 ? `Bonus ${formatBetrag(t.bonus)}` : "kein Bonus")).slice(0, 100),
-                value: t.id
-            })));
-
-        return interaction.editReply({
-            content:
-                `Welche Fahrten von <@${ziel.id}> wurden bezahlt?` +
-                (offen.length > 25 ? `\n(Es sind ${offen.length} offen – angezeigt werden die ältesten 25.)` : ""),
-            components: [zeile([menu])]
-        });
-    }
 }
 
 
@@ -661,7 +666,8 @@ async function handleKomponente(interaction) {
     // ----- Modal: Fahrt speichern -----
     if (interaction.isModalSubmit() && id.startsWith("fb_modal|")) {
 
-        const [, art, dauerKey] = id.split("|");
+        const [, art, dauerKey, ausIdRaw] = id.split("|");
+        const ausId = ausIdRaw && ausIdRaw !== "0" ? ausIdRaw : null;
 
         const von = interaction.fields.getTextInputValue("von").trim();
         const nach = interaction.fields.getTextInputValue("nach").trim();
@@ -687,6 +693,17 @@ async function handleKomponente(interaction) {
 
         let text = `✅ ${ARTEN[art].emoji} ${ARTEN[art].label} eingetragen: ${von} → ${nach}\n`;
 
+        // Ausbilder bekommt die Fahrt ebenfalls (eigener Bonus; bei Limousine ohne zweiten Betrag, damit die Abgabe nicht doppelt zählt)
+        if (ausId) {
+            try {
+                const at = await erstelleFahrt(guild, ausId, art, dauerKey, von, nach, 0, true);
+                text += `👨‍🏫 <@${ausId}> wurde als Ausbilder ebenfalls eingetragen${at.bonus > 0 ? ` (Bonus: **${formatBetrag(at.bonus)}**)` : ""}.\n`;
+            } catch (error) {
+                console.error("Ausbilder-Fahrt fehlgeschlagen:", error.message);
+                text += "⚠️ Die Fahrt für den Ausbilder konnte nicht eingetragen werden.\n";
+            }
+        }
+
         if (art === "limousine") {
             text +=
                 `Erhalten: **${formatBetrag(trip.preis)}**\n` +
@@ -699,6 +716,29 @@ async function handleKomponente(interaction) {
         }
 
         return interaction.editReply({ content: text, components: [] });
+    }
+
+    // ----- Ausbilder gewählt -----
+    if (interaction.isUserSelectMenu() && id.startsWith("fb_ausb|")) {
+
+        const [, art, dauerKey] = id.split("|");
+        const ausId = interaction.values[0];
+        const member = interaction.members?.get(ausId) || await guild.members.fetch(ausId).catch(() => null);
+
+        const darf = member && !member.user.bot && ausId !== uid &&
+            (member.roles.cache.has(config.rollen["Ausbilder"]) ||
+             [config.leitungRolle, ...config.leitungsebene].some(r => member.roles.cache.has(r)));
+
+        if (!darf) {
+            return interaction.reply({ content: "❌ Bitte wähle einen Ausbilder (nicht dich selbst und keinen Bot).", ephemeral: true });
+        }
+
+        return interaction.showModal(baueModal(art, dauerKey, ausId));
+    }
+
+    if (interaction.isButton() && id.startsWith("fb_ohne|")) {
+        const [, art, dauerKey] = id.split("|");
+        return interaction.showModal(baueModal(art, dauerKey, "0"));
     }
 
     // ----- Buttons -----
@@ -837,11 +877,11 @@ async function handleKomponente(interaction) {
                 return interaction.update({ content: "Wie lange war die Limousinenfahrt?", components: [zeile([dauerMenu()])] });
             }
 
-            return interaction.showModal(baueModal(art, "-"));
+            return interaction.update(ausbilderSchritt(art, "-"));
         }
 
         if (id === "fb_dauer") {
-            return interaction.showModal(baueModal("limousine", interaction.values[0]));
+            return interaction.update(ausbilderSchritt("limousine", interaction.values[0]));
         }
 
         if (id === "fb_delsel") {
@@ -1052,6 +1092,9 @@ module.exports = {
     alleFahrten: () => [...cache.values()],
     handleBefehl,
     handleKomponente,
+    bezahltFahrten,
+    markiereBezahlt,
+    meineFahrten,
     posteWochenRechnung,
     _test: { ziehBonus, parseTrip, baueTripEmbed, meineFahrten, summiere, tripZeile, getCache: () => cache }
 };

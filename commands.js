@@ -235,24 +235,6 @@ module.exports = [
             sub
                 .setName("senden")
                 .setDescription("Sendet das Fahrtenbuch-Panel mit den Buttons in den Fahrtenbuch-Kanal")
-        )
-        .addSubcommand(sub =>
-            sub
-                .setName("bezahlt")
-                .setDescription("Markiert Fahrten eines Mitarbeiters als bezahlt")
-                .addUserOption(option =>
-                    option.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true)
-                )
-                .addStringOption(option =>
-                    option
-                        .setName("modus")
-                        .setDescription("Alles auf einmal oder einzelne Fahrten auswählen (Standard: alles)")
-                        .setRequired(false)
-                        .addChoices(
-                            { name: "Alles bezahlt", value: "alles" },
-                            { name: "Manuell auswählen", value: "auswahl" }
-                        )
-                )
         ),
 
 
@@ -342,17 +324,26 @@ module.exports = [
         .addSubcommand(sub =>
             sub
                 .setName("bezahlt")
-                .setDescription("Stunden-Sonderzahlung / Nachtschicht als bezahlt markieren (Fahrten: /fahrtenbuch bezahlt)")
+                .setDescription("Auszahlungen als bezahlt markieren: alles auf einmal oder einzeln")
                 .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
                 .addStringOption(o => o
                     .setName("art")
                     .setDescription("Was wurde bezahlt?")
                     .setRequired(true)
                     .addChoices(
+                        { name: "Alles (Fahrten + Stunden + Nachtschicht + Casino)", value: "alles" },
+                        { name: "Nur Fahrtenbuch (Fahrten-Bonus)", value: "fahrten" },
                         { name: "Stunden-Sonderzahlung", value: "stunden" },
-                        { name: "Nachtschicht", value: "nacht" },
-                        { name: "Diamond Casino", value: "casino" },
-                        { name: "Alles (Stunden + Nachtschicht + Casino)", value: "beides" }
+                        { name: "Nachtschicht / Nachtzuschlag", value: "nacht" },
+                        { name: "Diamond Casino", value: "casino" }
+                    ))
+                .addStringOption(o => o
+                    .setName("modus")
+                    .setDescription("Nur bei Fahrtenbuch: alle Fahrten oder einzeln auswählen (Standard: alle)")
+                    .setRequired(false)
+                    .addChoices(
+                        { name: "Alle Fahrten bezahlt", value: "alles" },
+                        { name: "Fahrten einzeln auswählen", value: "auswahl" }
                     ))
         ),
 
@@ -391,6 +382,21 @@ module.exports = [
         .setName("werbung")
         .setDescription("Werbung (nur Leitungsebene)")
         .addSubcommand(sub => sub.setName("senden").setDescription("Sofort eine zufällige Anzeige in den Werbe-Kanal posten")),
+
+
+    new SlashCommandBuilder()
+        .setName("casino")
+        .setDescription("Diamond Casino")
+        .addSubcommand(sub => sub.setName("zu").setDescription("Casino schließt früher – bezahlt wird nur bis dahin")
+            .addStringOption(o => o.setName("uhrzeit").setDescription("Schließzeit, z. B. 21:00 (Standard: jetzt)").setRequired(false))),
+
+
+    new SlashCommandBuilder()
+        .setName("flugschein")
+        .setDescription("Flugschein eintragen (nur Ausbilder und Leitungsebene)")
+        .addUserOption(o => o.setName("mitarbeiter").setDescription("Mitarbeiter").setRequired(true))
+        .addStringOption(o => o.setName("status").setDescription("Hat die Person den Flugschein?").setRequired(true)
+            .addChoices({ name: "✅ Ja", value: "ja" }, { name: "❌ Nein", value: "nein" })),
 
 
     new SlashCommandBuilder()

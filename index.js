@@ -53,9 +53,35 @@ async function befehleFuerServer() {
 }
 
 
+// Fehler dürfen den Bot nie beenden
+process.on("unhandledRejection", error => console.error("Unbehandelter Fehler:", error && error.message ? error.message : error));
+process.on("uncaughtException", error => console.error("Unerwarteter Fehler:", error && error.message ? error.message : error));
+
+client.on("error", error => console.error("Discord-Client-Fehler:", error.message));
+
+
 client.once("ready", async () => {
 
     console.log(`Bot online als ${client.user.tag}`);
+
+    // Performance: guild.members.fetch() ohne Argumente wird oft aufgerufen (Teamliste, Berichte ...).
+    // Die Mitglieder-Liste hält sich über den Gateway selbst aktuell, deshalb höchstens alle 10 Minuten wirklich laden.
+    try {
+        const pg = client.guilds.cache.get(config.serverId);
+        if (pg) {
+            const original = pg.members.fetch.bind(pg.members);
+            let zuletzt = 0;
+            pg.members.fetch = (opts) => {
+                if (opts === undefined) {
+                    if (Date.now() - zuletzt < 10 * 60 * 1000 && pg.members.cache.size > 0) return Promise.resolve(pg.members.cache);
+                    zuletzt = Date.now();
+                }
+                return original(opts);
+            };
+        }
+    } catch (error) {
+        console.error("Mitglieder-Cache-Patch fehlgeschlagen:", error.message);
+    }
 
     // Mitgliederliste laden, damit beim Austritt die Rollen bekannt sind
     try {
@@ -115,7 +141,16 @@ client.once("ready", async () => {
 
     // Alle 15 Minuten: Tages-Zitat (9 Uhr), Sanktions-Erinnerungen, Wochen-Auswertungen,
     // Abmeldeliste bereinigen. Interne Marker verhindern Doppel-Ausführung.
+    let periodischLaeuft = false;
+
     const periodischerCheck = async () => {
+
+        if (periodischLaeuft) return;
+        periodischLaeuft = true;
+        try { await periodischerCheckInnen(); } finally { periodischLaeuft = false; }
+    };
+
+    const periodischerCheckInnen = async () => {
 
         const guild = client.guilds.cache.get(config.serverId);
         if (!guild) return;
@@ -180,6 +215,11 @@ client.once("ready", async () => {
             if (stunde === 18 && handleEvents.posteNachtstunden) {
                 await handleEvents.posteNachtstunden(guild);
             }
+
+            // Freitags-Abschluss (automatische Bezahlung) + Flugschein-Liste stündlich
+            // läuft im Hintergrund, damit der Bot nicht blockiert
+            if (handleEvents.freitagsAbschluss) handleEvents.freitagsAbschluss(guild).catch(e => console.error("Freitags-Abschluss:", e.message));
+            if (jetzt.getMinutes() < 15 && handleEvents.aktualisiereFlugscheine) handleEvents.aktualisiereFlugscheine(guild).catch(() => {});
 
             // am 1. des Monats ab 12 Uhr: Fahrer des Monats + Statistik für den Vormonat
             if (jetzt.getDate() === 1 && stunde >= 12 && handleEvents.posteMonatsauswertung) {

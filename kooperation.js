@@ -365,6 +365,50 @@ async function alarm(guild, st, key, text) {
     await kanal.send({ content: `<@&${c.rolle}> ${text}` });
 }
 
+const fruehEnde = new Map();      // Datum -> früheres Ende (ms), gesetzt durch /casino zu
+
+// /casino zu [uhrzeit]: Casino schließt früher - bezahlt werden nur die bis dahin bestätigten Zeiten
+async function schliesse(interaction) {
+
+    if (!interaction.member.roles.cache.has(config.mitarbeiterRolle)) {
+        return interaction.reply({ content: "❌ Das dürfen nur Mitarbeiter.", ephemeral: true });
+    }
+
+    const jetzt = new Date();
+    const date = datumString(jetzt);
+    const startTs = blockStart(date, 0);
+    const endTs = startTs + BL * 30 * MIN;
+
+    if (!c.tage.includes(jetzt.getDay())) return interaction.reply({ content: "❌ Heute gibt es keine Casino-Kooperation.", ephemeral: true });
+
+    let ende = jetzt.getTime();
+    const eingabe = interaction.options.getString("uhrzeit");
+
+    if (eingabe) {
+        const m = /^(\d{1,2})[:.](\d{2})$/.exec(eingabe.trim());
+        if (!m) return interaction.reply({ content: "❌ Bitte die Uhrzeit als HH:MM angeben, z. B. 21:00.", ephemeral: true });
+        const d = new Date(jetzt); d.setHours(parseInt(m[1], 10), parseInt(m[2], 10), 0, 0);
+        ende = d.getTime();
+    }
+
+    if (ende > endTs) ende = endTs;
+    if (ende < startTs) return interaction.reply({ content: "❌ Die Kooperation hat noch nicht begonnen.", ephemeral: true });
+
+    await interaction.deferReply({ ephemeral: true });
+
+    const st = await ladeState(interaction.guild, date, false);
+    if (!st) return interaction.editReply({ content: "❌ Für heute gibt es keine Kooperation." });
+    if (st.fertig) return interaction.editReply({ content: "❌ Die Kooperation ist schon abgeschlossen." });
+
+    fruehEnde.set(date, ende);
+    fehlerBis = 0;
+    tick(interaction.client);
+
+    const uhr = new Date(ende).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    return interaction.editReply({ content: `✅ Das Casino wurde um **${uhr} Uhr** geschlossen. Gezählt werden nur bestätigte Zeiten bis dahin, die Auszahlung wird jetzt erstellt.` });
+}
+
+
 async function tick(client) {
 
     if (!kanalOK() || laeuft || Date.now() < fehlerBis) return;
@@ -394,8 +438,9 @@ async function tick(client) {
             if (!st) return;
 
             let geaendert = false;
+            const wirklichesEnde = Math.min(endTs, fruehEnde.get(date) || endTs);
 
-            if (!st.fertig) {
+            if (!st.fertig && now < wirklichesEnde) {
 
                 const deckung = (c.deckungBisStunde - c.startStunde) * 2;           // Blöcke, die immer besetzt sein müssen
                 // Ausreichend besetzt = mindestens 1 Limousine UND 1 Taxi (das 3. Fahrzeug ist optional)
@@ -490,11 +535,14 @@ async function tick(client) {
             }
 
             // Ende: Auszahlung berechnen
-            if (!st.fertig && now >= endTs) {
+            if (!st.fertig && now >= wirklichesEnde) {
 
                 const summe = {};
 
-                for (const r of st.seats) for (const e of r) if (e && e.f === "C") summe[e.uid] = (summe[e.uid] || 0) + 1;
+                // nur Blöcke, die vor dem (evtl. früheren) Ende komplett vorbei sind
+                for (const r of st.seats) r.forEach((e, b) => {
+                    if (e && e.f === "C" && blockStart(date, b) + 30 * MIN <= wirklichesEnde) summe[e.uid] = (summe[e.uid] || 0) + 1;
+                });
 
                 const uids = Object.keys(summe);
 
@@ -606,4 +654,4 @@ async function berechneCasino(guild, vonMs, bisMs) {
 }
 
 
-module.exports = { tick, handleKomponente, berechneCasino };
+module.exports = { schliesse, tick, handleKomponente, berechneCasino };

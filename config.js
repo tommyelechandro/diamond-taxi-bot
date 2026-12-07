@@ -153,11 +153,11 @@ module.exports = {
         name: "Diamond Casino",
         kanal: "1571204101134487572",                    // hier kommt jeden Einsatztag die Anmelde-Nachricht
         rolle: "1482761223497056369",                   // wird markiert (@Mitarbeiter)
-        tage: [0, 1, 3, 5],                                  // 0 = Sonntag, 1 = Montag, 3 = Mittwoch, 5 = Freitag
+        tage: [1, 3, 5],                                     // 1 = Montag, 3 = Mittwoch, 5 = Freitag (Samstag/Sonntag kein Casino)
         startStunde: 20,
         endeStunde: 23,
         vorlaufMinuten: 30,                                  // Nachricht kommt 30 Min. vor Beginn (19:30)
-        bonusProBlock: 15000,                                // pro bestätigter halber Stunde
+        bonusProBlock: 10000,                                // pro bestätigter halber Stunde
         bestaetigungMinuten: 10,                             // so lange hat man Zeit, "bin noch da" zu bestätigen
         deckungBisStunde: 22,                                // bis hier muss immer jemand eingetragen sein
         plaetze: [
@@ -172,7 +172,12 @@ module.exports = {
     abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3 },
 
 
-    zusatzRollen: { "Eventmanagement": "1577227237898453033" },   // Zusatzrollen bei /einstellung und /beförderung
+    zusatzRollen: { "Eventmanagement": "1577227237898453033", "Secretary": "1579401393490370650" },   // Zusatzrollen bei /einstellung und /beförderung
+
+    // Freitags-Abschluss: alles vor Montag 01:00 dieser Woche gilt automatisch als bezahlt
+    autoBezahlung: { wochentag: 5, stunde: 12, grenze: 250000 },
+
+    flugschein: { kanal: "1573409985269075998", rolle: "1579401573933645894" },
 
     leitungsgespraechKanal: "1576879221274320988",
 
