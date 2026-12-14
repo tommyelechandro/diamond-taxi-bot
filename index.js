@@ -49,7 +49,13 @@ async function befehleFuerServer() {
         console.error("Akten-Status konnte nicht geprüft werden:", error.message);
     }
 
-    return commands.filter(c => !(gestartet && c.name === "personalakte"));
+    let testErledigt = false;
+    try {
+        const g = client.guilds.cache.get(config.serverId);
+        testErledigt = g && handleEvents.eventTestErledigt ? await handleEvents.eventTestErledigt(g) : false;
+    } catch (error) { /* egal */ }
+
+    return commands.filter(c => !(gestartet && c.name === "personalakte") && !(testErledigt && c.name === "eventtest"));
 }
 
 
@@ -280,6 +286,12 @@ client.once("ready", async () => {
 
     auszahlungCheck();
     setInterval(auszahlungCheck, 60 * 1000);
+
+    // Event-Laufzeit: jede Minute prüfen, ob ein Event automatisch enden soll
+    setInterval(() => {
+        const g = client.guilds.cache.get(config.serverId);
+        if (g && handleEvents.eventTick) handleEvents.eventTick(g);
+    }, 60 * 1000);
 
     // Kooperation (Diamond Casino): alle 5 Sekunden prüfen, damit die Nachricht pünktlich um 19:30 da ist
     setInterval(() => {

@@ -177,6 +177,8 @@ module.exports = {
     // Freitags-Abschluss: alles vor Montag 01:00 dieser Woche gilt automatisch als bezahlt
     autoBezahlung: { wochentag: 5, stunde: 12, grenze: 250000 },
 
+    events: { kanal: "1581428658067865630" },
+
     flugschein: { kanal: "1573409985269075998", rolle: "1579401573933645894" },
 
     leitungsgespraechKanal: "1576879221274320988",

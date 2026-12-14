@@ -23,6 +23,7 @@ const config = require("./config.js");
 // ======================================================
 
 const TAG_MS = 24 * 60 * 60 * 1000;
+const CEO_GRENZE = 1000000;   // ab diesem Betrag muss ein CEO die Sanktion genehmigen
 const ENTWURF_LEBENSDAUER_MS = 30 * 60 * 1000;
 const MAX_EIGENE = 5;
 const FOOTER_REGEX = /^diamond-taxi-sanktion-(?:offen|bezahlt|ohne)-(\d+)-\d+(?:\|([^|]*)\|(\d+)(\|K)?)?$/;
@@ -210,6 +211,7 @@ function berechneSumme(e, items) {
 
 
 function itemZeile(i) {
+    if (i && i.__text) return i.__text;
 
     const kopf = i.key
         ? `**${i.name}** – ${i.nr}. Verstoß (${i.text})`
@@ -536,6 +538,38 @@ async function stelleAus(interaction, e, aktualisiereTeamliste) {
         });
     }
 
+    // ab 1 Mio: erst ein CEO muss genehmigen (Akte, DM, Kündigung folgen erst nach der Genehmigung)
+    const ausstellerIstCEO = interaction.member.roles.cache.has(config.rollen["CEO"]);
+
+    if (s.betrag >= CEO_GRENZE && !ausstellerIstCEO) {
+
+        const ts = footer.split("|")[0].split("-").pop();
+        const pending = EmbedBuilder.from(embed)
+            .setColor(0x9b59b6)
+            .setFooter({ text: `diamond-taxi-sanktion-genehmigung-${e.zielId}-${ts}|${keys.join(",")}|${s.strikes}|${s.kuendigung ? "K" : ""}|${s.betrag}|${fristUnix}|${e.ausstellerId}|${Math.min(s.gesamt, max)}` });
+
+        const felder = pending.data.fields.map(f => f.name === "Status"
+            ? { name: "Status", value: "⏳ Wartet auf Genehmigung durch einen CEO (Betrag ab 1.000.000 $)" } : f);
+        pending.setFields(felder);
+
+        await kanal.send({
+            content: `<@&${config.rollen["CEO"]}> Diese Sanktion über **${formatBetrag(s.betrag)}** braucht eine Genehmigung.`,
+            embeds: [pending],
+            components: [new ActionRowBuilder().addComponents(
+                new ButtonBuilder().setCustomId("sanktion_gen|ok").setLabel("Genehmigen").setEmoji("✅").setStyle(ButtonStyle.Success),
+                new ButtonBuilder().setCustomId("sanktion_gen|nein").setLabel("Ablehnen").setEmoji("❌").setStyle(ButtonStyle.Danger)
+            )]
+        });
+
+        entwuerfe.delete(e.token);
+
+        return interaction.editReply({
+            content: `⏳ Die Sanktion über ${formatBetrag(s.betrag)} wartet auf die **Genehmigung eines CEO** in <#${kanal.id}>. Erst danach wird sie wirksam.`,
+            embeds: [],
+            components: []
+        });
+    }
+
     await kanal.send({ embeds: [embed] });
 
     // Personalakte
@@ -592,6 +626,18 @@ async function starteEntwurf(interaction, zielId, fristUnix) {
 
     if (!kanalKonfiguriert()) {
         return interaction.editReply({ content: "❌ Kein Sanktions-Kanal in config.js eingetragen." });
+    }
+
+    // Sanktionen gegen einen CEO dürfen nur Geschäftsleitung / CEO ausstellen
+    try {
+        const ziel = await interaction.guild.members.fetch(zielId).catch(() => null);
+        if (ziel && ziel.roles.cache.has(config.rollen["CEO"]) &&
+            !interaction.member.roles.cache.has(config.rollen["CEO"]) &&
+            !interaction.member.roles.cache.has(config.rollen["Geschäftsleitung"])) {
+            return interaction.editReply({ content: "❌ Sanktionen gegen einen CEO darf nur die Geschäftsleitung ausstellen." });
+        }
+    } catch (error) {
+        console.error("CEO-Prüfung fehlgeschlagen:", error.message);
     }
 
     let historie;
@@ -663,7 +709,88 @@ function parseZahl(wert) {
 
 
 // Select-Menüs, Buttons und Modals der Sanktions-Oberfläche
+// CEO genehmigt / lehnt eine Sanktion ab 1 Mio ab
+async function handleGenehmigung(interaction, aktualisiereTeamliste) {
+
+    const guild = interaction.guild;
+
+    if (!interaction.member.roles.cache.has(config.rollen["CEO"])) {
+        return interaction.reply({ content: "❌ Das darf nur ein CEO.", ephemeral: true });
+    }
+
+    const msg = interaction.message;
+    const alt = msg.embeds[0];
+    const p = (alt?.footer?.text || "").split("|");
+    const kopf = /^diamond-taxi-sanktion-genehmigung-(\d+)-(\d+)$/.exec(p[0] || "");
+
+    if (!kopf) return interaction.reply({ content: "❌ Diese Sanktion wartet nicht (mehr) auf Genehmigung.", ephemeral: true });
+
+    const [, zielId, ts] = kopf;
+    const [, , strikes, kFlag, betrag, frist, ausstellerId, stand] = p;
+    const ok = interaction.customId === "sanktion_gen|ok";
+
+    if (zielId === interaction.user.id) {
+        return interaction.reply({ content: "❌ Du kannst eine Sanktion gegen dich selbst nicht genehmigen.", ephemeral: true });
+    }
+
+    await interaction.deferUpdate();
+
+    const felder = alt.fields.filter(f => f.name !== "Status").map(f => ({ name: f.name, value: f.value, inline: f.inline }));
+
+    if (!ok) {
+        await msg.edit({
+            content: "",
+            components: [],
+            embeds: [EmbedBuilder.from(alt).setColor(0x7f8c8d)
+                .setFields([...felder, { name: "Status", value: `❌ Abgelehnt von <@${interaction.user.id}>` }])
+                .setFooter({ text: `diamond-taxi-sanktion-abgelehnt-${zielId}-${ts}` })]
+        });
+        try { (await guild.members.fetch(ausstellerId)).send(`❌ Deine Sanktion über ${formatBetrag(Number(betrag))} gegen <@${zielId}> wurde von einem CEO abgelehnt.`).catch(() => {}); } catch { /* egal */ }
+        return;
+    }
+
+    let fristUnix = Number(frist) || Math.floor((Date.now() + 7 * TAG_MS) / 1000);
+    if (fristUnix < Math.floor(Date.now() / 1000)) fristUnix = Math.floor((Date.now() + 7 * TAG_MS) / 1000);
+
+    const kuendigung = kFlag === "K";
+    const keys = p[1] || "";
+
+    const verstoesse = alt.fields.find(f => f.name === "Verstöße")?.value || "";
+
+    await msg.edit({
+        content: "",
+        components: [],
+        embeds: [EmbedBuilder.from(alt).setColor(kuendigung ? 0xc0392b : 0xe67e22)
+            .setFields([
+                ...felder.filter(f => f.name !== "Frist"),
+                { name: "Frist", value: `<t:${fristUnix}:F>  (<t:${fristUnix}:R>)` },
+                { name: "Status", value: `🟡 Offen (genehmigt von <@${interaction.user.id}>)` }
+            ])
+            .setFooter({ text: `diamond-taxi-sanktion-offen-${zielId}-${ts}|${keys}|${strikes}${kuendigung ? "|K" : ""}` })]
+    });
+
+    await require("./akten.js").sanktion(guild, zielId, {
+        verstoesse, betrag: Number(betrag), strikes: Number(strikes), stand: `${stand}/${config.maxStrikes}`,
+        von: ausstellerId, offen: true, frist: fristUnix, kuendigung
+    });
+
+    try {
+        const user = await interaction.client.users.fetch(zielId);
+        await user.send(baueDM([{ __text: verstoesse }],
+            { betrag: Number(betrag), strikes: Number(strikes), gesamt: Number(stand), kuendigung }, fristUnix));
+    } catch (error) {
+        console.error("DM an sanktionierten Mitarbeiter fehlgeschlagen:", error.message);
+    }
+
+    if (kuendigung) await kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste);
+
+    try { (await guild.members.fetch(ausstellerId)).send(`✅ Deine Sanktion über ${formatBetrag(Number(betrag))} gegen <@${zielId}> wurde von einem CEO genehmigt.`).catch(() => {}); } catch { /* egal */ }
+}
+
+
 async function handleKomponente(interaction, aktualisiereTeamliste) {
+
+    if (interaction.customId.startsWith("sanktion_gen|")) return handleGenehmigung(interaction, aktualisiereTeamliste);
 
     const teile = interaction.customId.split("|");
     const istSelect = interaction.isStringSelectMenu();

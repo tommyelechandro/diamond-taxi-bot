@@ -25,6 +25,21 @@ const lobAuswahl = [
 ];
 
 
+// gemeinsame Optionen für /event öffnen und /eventtest
+function eventOptionen(b) {
+    return b
+        .addStringOption(o => o.setName("name").setDescription("Name des Events, z. B. Autoverlosung").setRequired(true))
+        .addNumberOption(o => o.setName("preis").setDescription("Preis pro Los in $").setRequired(true).setMinValue(1))
+        .addIntegerOption(o => o.setName("provision").setDescription("Provision der Mitarbeiter in % (darf der Verkäufer behalten)").setRequired(true).setMinValue(0).setMaxValue(100))
+        .addStringOption(o => o.setName("ende").setDescription("Ende: TT.MM.JJJJ oder TT.MM.JJJJ HH:MM").setRequired(true))
+        .addNumberOption(o => o.setName("paket_3").setDescription("Preis für das 3er-Paket").setRequired(false).setMinValue(0))
+        .addNumberOption(o => o.setName("paket_10").setDescription("Preis für das 10er-Paket").setRequired(false).setMinValue(0))
+        .addNumberOption(o => o.setName("paket_20").setDescription("Preis für das 20er-Paket").setRequired(false).setMinValue(0))
+        .addNumberOption(o => o.setName("paket_ueber20").setDescription("Preis pro Los bei mehr als 20 Losen").setRequired(false).setMinValue(0))
+        .addStringOption(o => o.setName("beschreibung").setDescription("Beschreibung / Preis des Events (optional)").setRequired(false));
+}
+
+
 module.exports = [
 
     new SlashCommandBuilder()
@@ -410,6 +425,26 @@ module.exports = [
     new SlashCommandBuilder()
         .setName("antibot")
         .setDescription("Anti-Bot-Kanal (nur Leitungsebene)")
-        .addSubcommand(sub => sub.setName("senden").setDescription("Warn-Nachricht in den Anti-Bot-Kanal senden"))
+        .addSubcommand(sub => sub.setName("senden").setDescription("Warn-Nachricht in den Anti-Bot-Kanal senden")),
 
+
+    new SlashCommandBuilder()
+        .setName("event")
+        .setDescription("Events / Losverkauf (Leitungsebene und Eventmanagement)")
+        .addSubcommand(sub => eventOptionen(sub.setName("öffnen").setDescription("Ein neues Event eröffnen und alle Mitarbeiter benachrichtigen")))
+        .addSubcommand(sub => sub.setName("zu").setDescription("Das laufende Event vorzeitig schließen"))
+        .addSubcommand(sub => sub.setName("verlängern").setDescription("Das Ende des laufenden Events ändern")
+            .addStringOption(o => o.setName("ende").setDescription("Neues Ende: TT.MM.JJJJ HH:MM").setRequired(true))),
+
+
+    // einmaliger Testlauf: nur der Aussteller bekommt DMs; danach wird der Befehl automatisch entfernt
+    eventOptionen(new SlashCommandBuilder()
+        .setName("eventtest")
+        .setDescription("EINMALIGER TEST: Event eröffnen ohne Mitarbeiter zu benachrichtigen (Befehl verschwindet danach)")),
+
+
+    new SlashCommandBuilder()
+        .setName("lose")
+        .setDescription("Lose verkaufen (Mitarbeiter, nur wenn ein Event läuft)")
+        .addAttachmentOption(o => o.setName("ausweis").setDescription("Foto vom Ausweis des Käufers (von Vorteil, sonst Name + Telefon)").setRequired(false))
 ];

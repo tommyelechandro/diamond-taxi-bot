@@ -23,6 +23,7 @@ const abmeldearchiv = require("./abmeldearchiv.js");
 const werbung = require("./werbung.js");
 const monatsbericht = require("./monatsbericht.js");
 const flugschein = require("./flugschein.js");
+const eventmodul = require("./event.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -973,6 +974,8 @@ const handleInteraction = async (interaction) => {
                 await sanktionen.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("fb_")) {
                 await fahrtenbuch.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("ev_")) {
+                await eventmodul.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("wb_")) {
                 await werbung.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("tk_")) {
@@ -1244,6 +1247,14 @@ const handleInteraction = async (interaction) => {
                 syslog.log(interaction.guild, "Abmelde-Archiv fehlgeschlagen", error.message);
             }
 
+            // automatisch in die Personalakte
+            try {
+                await akten.statusEintrag(interaction.guild, interaction.user.id, "abm",
+                    `Abgemeldet von <t:${eintrag.vonUnix}:d> bis <t:${eintrag.bisUnix}:d>.\n**Grund:** ${grund || "–"}`);
+            } catch (error) {
+                console.error("Abmeldung in Akte fehlgeschlagen:", error.message);
+            }
+
             return interaction.editReply({ content: "✅ Deine Abmeldung wurde eingetragen." });
         }
 
@@ -1459,6 +1470,9 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "leitungsgespräch") return leitungsGespraech(interaction);
         if (interaction.commandName === "auftrag") return auftragsbuch.handleBefehl(interaction);
         if (interaction.commandName === "werbung") return werbung.handleBefehl(interaction);
+        if (interaction.commandName === "event") return eventmodul.handleBefehl(interaction);
+        if (interaction.commandName === "eventtest") return eventmodul.oeffne(interaction, true);
+        if (interaction.commandName === "lose") return eventmodul.loseBefehl(interaction);
         if (interaction.commandName === "flugschein") return flugschein.handleBefehl(interaction);
         if (interaction.commandName === "casino") return kooperation.schliesse(interaction);
         if (interaction.commandName === "statistik") return monatsbericht.handleBefehl(interaction, berichtHelfer);
@@ -1778,6 +1792,8 @@ handleInteraction.posteWochenbericht = guild => berichte.posteWochenbericht(guil
 handleInteraction.posteMonatsauswertung = async guild => { await monatsbericht.posteFahrerDesMonats(guild, berichtHelfer); await monatsbericht.posteStatistik(guild, berichtHelfer); };
 handleInteraction.aktualisiereFlugscheine = flugschein.aktualisiere;
 handleInteraction.freitagsAbschluss = guild => require("./autozahlung.js").laufe(guild);
+handleInteraction.eventTick = eventmodul.tick;
+handleInteraction.eventTestErledigt = eventmodul.istTestErledigt;
 handleInteraction.posteFahrerDerWoche = guild => berichte.posteFahrerDerWoche(guild, berichtHelfer);
 
 // Neue Nachrichten: Anti-Bot-Kanal (Auto-Bann) und Bewerbungs-Tickets (Ausweis-Bilder)

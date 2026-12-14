@@ -371,13 +371,15 @@ function dauerText(key) {
     return "Länger / anderer Preis";
 }
 
+const mitfahrerSpeicher = new Map();   // Schlüssel -> { ids, ts }
+
 // Zwischenschritt: optional einen Ausbilder auswählen (bekommt dieselbe Fahrt + Bonus)
 function ausbilderSchritt(art, dauerKey) {
     return {
-        content: "👨‍🏫 War ein **Ausbilder** dabei? Dann wähle ihn aus – er bekommt die Fahrt ebenfalls eingetragen (inkl. Bonus). Sonst klicke auf „Ohne Ausbilder“.",
+        content: "👥 Waren **Ausbilder oder andere Mitarbeiter** dabei? Wähle sie aus (bis zu 25) – jeder bekommt die Fahrt ebenfalls eingetragen (inkl. Bonus). Sonst klicke auf „Allein gefahren“.",
         components: [
-            zeile([new UserSelectMenuBuilder().setCustomId(`fb_ausb|${art}|${dauerKey}`).setPlaceholder("Ausbilder auswählen").setMinValues(1).setMaxValues(1)]),
-            zeile([new ButtonBuilder().setCustomId(`fb_ohne|${art}|${dauerKey}`).setLabel("Ohne Ausbilder").setEmoji("➡️").setStyle(ButtonStyle.Secondary)])
+            zeile([new UserSelectMenuBuilder().setCustomId(`fb_ausb|${art}|${dauerKey}`).setPlaceholder("Mitfahrer / Ausbilder auswählen").setMinValues(1).setMaxValues(25)]),
+            zeile([new ButtonBuilder().setCustomId(`fb_ohne|${art}|${dauerKey}`).setLabel("Allein gefahren").setEmoji("➡️").setStyle(ButtonStyle.Secondary)])
         ]
     };
 }
@@ -495,7 +497,7 @@ async function erstelleFahrt(guild, uid, art, dauerKey, von, nach, preis, alsAus
         preis: art === "limousine" ? preis : 0,
         abgabe: art === "limousine" ? Math.round(preis * fb.abgabeAnteil) : 0,
         status: "O",
-        von: alsAusbilder ? `${von} (als Ausbilder)` : von,
+        von: alsAusbilder === "ausbilder" || alsAusbilder === true ? `${von} (als Ausbilder)` : alsAusbilder === "mit" ? `${von} (mitgefahren)` : von,
         nach,
         dauer: art === "limousine" ? dauerText(dauerKey) : "",
         ausbilder: alsAusbilder
@@ -667,7 +669,7 @@ async function handleKomponente(interaction) {
     if (interaction.isModalSubmit() && id.startsWith("fb_modal|")) {
 
         const [, art, dauerKey, ausIdRaw] = id.split("|");
-        const ausId = ausIdRaw && ausIdRaw !== "0" ? ausIdRaw : null;
+        const mitIds = ausIdRaw && ausIdRaw !== "0" ? (mitfahrerSpeicher.get(ausIdRaw)?.ids || []) : [];
 
         const von = interaction.fields.getTextInputValue("von").trim();
         const nach = interaction.fields.getTextInputValue("nach").trim();
@@ -693,14 +695,17 @@ async function handleKomponente(interaction) {
 
         let text = `✅ ${ARTEN[art].emoji} ${ARTEN[art].label} eingetragen: ${von} → ${nach}\n`;
 
-        // Ausbilder bekommt die Fahrt ebenfalls (eigener Bonus; bei Limousine ohne zweiten Betrag, damit die Abgabe nicht doppelt zählt)
-        if (ausId) {
+        // Alle ausgewählten Mitfahrer (Ausbilder oder Mitarbeiter) bekommen die Fahrt ebenfalls
+        // (eigener Bonus; bei Limousine ohne zweiten Betrag, damit die Abgabe nicht doppelt zählt)
+        for (const mid of mitIds) {
             try {
-                const at = await erstelleFahrt(guild, ausId, art, dauerKey, von, nach, 0, true);
-                text += `👨‍🏫 <@${ausId}> wurde als Ausbilder ebenfalls eingetragen${at.bonus > 0 ? ` (Bonus: **${formatBetrag(at.bonus)}**)` : ""}.\n`;
+                const m = await guild.members.fetch(mid).catch(() => null);
+                const istAusb = m && (m.roles.cache.has(config.rollen["Ausbilder"]) || [config.leitungRolle, ...config.leitungsebene].some(r => m.roles.cache.has(r)));
+                const at = await erstelleFahrt(guild, mid, art, dauerKey, von, nach, 0, istAusb ? "ausbilder" : "mit");
+                text += `${istAusb ? "👨‍🏫" : "👥"} <@${mid}> ebenfalls eingetragen${at.bonus > 0 ? ` (Bonus: **${formatBetrag(at.bonus)}**)` : ""}.\n`;
             } catch (error) {
-                console.error("Ausbilder-Fahrt fehlgeschlagen:", error.message);
-                text += "⚠️ Die Fahrt für den Ausbilder konnte nicht eingetragen werden.\n";
+                console.error("Mitfahrer-Fahrt fehlgeschlagen:", error.message);
+                text += `⚠️ Für <@${mid}> konnte die Fahrt nicht eingetragen werden.\n`;
             }
         }
 
@@ -722,18 +727,23 @@ async function handleKomponente(interaction) {
     if (interaction.isUserSelectMenu() && id.startsWith("fb_ausb|")) {
 
         const [, art, dauerKey] = id.split("|");
-        const ausId = interaction.values[0];
-        const member = interaction.members?.get(ausId) || await guild.members.fetch(ausId).catch(() => null);
 
-        const darf = member && !member.user.bot && ausId !== uid &&
-            (member.roles.cache.has(config.rollen["Ausbilder"]) ||
-             [config.leitungRolle, ...config.leitungsebene].some(r => member.roles.cache.has(r)));
-
-        if (!darf) {
-            return interaction.reply({ content: "❌ Bitte wähle einen Ausbilder (nicht dich selbst und keinen Bot).", ephemeral: true });
+        const ids = [];
+        for (const mid of interaction.values) {
+            const m = interaction.members?.get(mid) || await guild.members.fetch(mid).catch(() => null);
+            if (m && !m.user.bot && mid !== uid && m.roles.cache.has(config.mitarbeiterRolle)) ids.push(mid);
         }
 
-        return interaction.showModal(baueModal(art, dauerKey, ausId));
+        if (ids.length === 0) {
+            return interaction.reply({ content: "❌ Bitte wähle Mitarbeiter aus (nicht dich selbst und keine Bots).", ephemeral: true });
+        }
+
+        for (const [k, v] of mitfahrerSpeicher) if (Date.now() - v.ts > 30 * 60 * 1000) mitfahrerSpeicher.delete(k);
+
+        const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+        mitfahrerSpeicher.set(key, { ids, ts: Date.now() });
+
+        return interaction.showModal(baueModal(art, dauerKey, key));
     }
 
     if (interaction.isButton() && id.startsWith("fb_ohne|")) {

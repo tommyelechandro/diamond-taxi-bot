@@ -12,7 +12,7 @@ const syslog = require("./syslog.js");
 // Gespeichert wird alles als Embeds im Kanal (keine Datenbank):
 //   Kanal-Topic:  akte|<userId>
 //   Embed-Footer: diamond-taxi-akte|<typ>|<timestamp>|<weitere Werte ...>
-// Typen: ein, bef, deg, kue, eintrag, sank, woche, zahlung, hinweis, stat
+// Typen: ein, bef, deg, kue, eintrag, sank, woche, zahlung, abm, hinweis, stat
 // ======================================================
 
 const A = config.akten;
@@ -28,6 +28,7 @@ const TYPEN = {
     sank: { titel: "⚖️ Sanktion", farbe: 0xe67e22 },
     woche: { titel: "📅 Wochen-Auszahlung", farbe: 0x1abc9c },
     zahlung: { titel: "💸 Zahlung", farbe: 0x2ecc71 },
+    abm: { titel: "🏖️ Abmeldung", farbe: 0x95a5a6 },
     hinweis: { titel: "ℹ️ Hinweis", farbe: 0x95a5a6 },
     stat: { titel: "📊 Bisherige Arbeitszeit", farbe: 0x95a5a6 }
 };
