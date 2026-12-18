@@ -38,8 +38,19 @@ const BILDER_NOETIG = 2; // Personalausweis + Führerschein
 
 // ---------- Helfer ----------
 
+const LOGO_PFAD = path.join(__dirname, "logo.png");
+
+// Das Logo ist optional: fehlt logo.png im Repo, funktionieren die Panels trotzdem (nur ohne Bild)
+function logoDa() {
+    return require("fs").existsSync(LOGO_PFAD);
+}
+
 function logoDatei() {
-    return new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" });
+    return new AttachmentBuilder(LOGO_PFAD, { name: "logo.png" });
+}
+
+function logoFiles() {
+    return logoDa() ? [logoDatei()] : [];
 }
 
 function leitungsRollen() {
@@ -208,7 +219,7 @@ function supportEmbed(n) {
             (knapp ? "\n\n📝 **Bewerbungen:** Wir haben nur noch wenig Kapazität – bitte schreibe eine ordentliche Bewerbung." : "")
         )
         .addFields(kapazitaetFeld(n))
-        .setImage("attachment://logo.png")
+        .setImage(logoDa() ? "attachment://logo.png" : null)
         .setFooter({ text: "Dein Ticket ist nur für dich und das Team sichtbar." });
 }
 
@@ -234,7 +245,7 @@ function bewerbungEmbed(n) {
             "Wir freuen uns auf deine Bewerbung! 💎🚕"
         )
         .addFields(kapazitaetFeld(n))
-        .setImage("attachment://logo.png")
+        .setImage(logoDa() ? "attachment://logo.png" : null)
         .setFooter({ text: "Klicke auf „Jetzt bewerben“ und fülle das Formular aus." });
 }
 
@@ -299,7 +310,7 @@ async function sendeSupportPanel(interaction) {
             }))
         );
 
-    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([menu])], files: [logoDatei()] });
+    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([menu])], files: logoFiles() });
     panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "support" });
 
     return interaction.editReply({ content: "✅ Ticket-Panel wurde gesendet." });
@@ -316,7 +327,7 @@ async function sendeBewerbungPanel(interaction) {
         .setEmoji("📝")
         .setStyle(ButtonStyle.Success);
 
-    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([button])], files: [logoDatei()] });
+    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([button])], files: logoFiles() });
     panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "bewerbung" });
 
     return interaction.editReply({ content: "✅ Bewerbungs-Panel wurde gesendet." });
@@ -332,8 +343,13 @@ async function handleBefehl(interaction) {
 
     await interaction.deferReply({ ephemeral: true });
 
-    if (interaction.commandName === "ticket") return sendeSupportPanel(interaction);
-    if (interaction.commandName === "bewerbung") return sendeBewerbungPanel(interaction);
+    try {
+        if (interaction.commandName === "ticket") return await sendeSupportPanel(interaction);
+        if (interaction.commandName === "bewerbung") return await sendeBewerbungPanel(interaction);
+    } catch (error) {
+        console.error("Panel senden fehlgeschlagen:", error.message);
+        return interaction.editReply({ content: "❌ Das Panel konnte nicht gesendet werden: " + error.message });
+    }
 }
 
 

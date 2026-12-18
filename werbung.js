@@ -102,6 +102,13 @@ async function poste(guild, wunschKat, von) {
         .setThumbnail("attachment://logo.png")
         .setFooter({ text: nr ? `Diamond Taxi 💎 · Anzeige #${nr}` : `Diamond Taxi 💎 · Eigene Anzeige${vonUid ? "" : ""}` });
 
+    const logoPfad = path.join(__dirname, "logo.png");
+
+    if (!require("fs").existsSync(logoPfad)) {
+        await kanal.send({ embeds: [embed.setThumbnail(null)] });
+        return { nr, kat };
+    }
+
     try {
         await Promise.race([
             kanal.send({ embeds: [embed], files: [new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" })] }),
