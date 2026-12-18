@@ -307,7 +307,7 @@ client.once("ready", async () => {
     }, 5000);
 
 
-    // Alle 5 Minuten: Erinnerungen für Bewerbungsgespräche (30 Min vorher)
+    // Jede Minute: Erinnerungen für Bewerbungsgespräche (20 Min vorher)
     const gespraechsCheck = async () => {
         const guild = client.guilds.cache.get(config.serverId);
         if (guild && handleEvents.pruefeGespraechsErinnerungen) {
@@ -316,7 +316,7 @@ client.once("ready", async () => {
     };
 
     gespraechsCheck();
-    setInterval(gespraechsCheck, 5 * 60 * 1000);
+    setInterval(gespraechsCheck, 60 * 1000);
 
 });
 

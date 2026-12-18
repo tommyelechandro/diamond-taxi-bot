@@ -5,6 +5,7 @@ const {
     ButtonBuilder,
     ButtonStyle,
     StringSelectMenuBuilder,
+    UserSelectMenuBuilder,
     ModalBuilder,
     TextInputBuilder,
     TextInputStyle,
@@ -28,8 +29,9 @@ const cfg = config.tickets;
 const KATEGORIEN = {
     beschwerde: { label: "Beschwerden", emoji: "📣", beschreibung: "Du möchtest dich beschweren", mitarbeiter: false, farbe: 0xe74c3c },
     kooperation: { label: "Kooperationen", emoji: "🤝", beschreibung: "Anfragen zu Kooperationen", mitarbeiter: false, farbe: 0x3498db },
-    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: true, farbe: 0xf1c40f },
-    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: true, farbe: 0x9b59b6 },
+    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: false, farbe: 0xf1c40f },
+    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: false, farbe: 0x9b59b6 },
+    event: { label: "Event anfragen", emoji: "🎉", beschreibung: "Du möchtest ein Event anfragen", mitarbeiter: false, farbe: 0xe91e63, extraRolle: config.zusatzRollen["Eventmanagement"] },
     bewerbung: { label: "Bewerbung", emoji: "📝", beschreibung: "Bewerbung bei Diamond Taxi", mitarbeiter: false, farbe: 0x2ecc71 }
 };
 
@@ -134,29 +136,48 @@ function berechtigungen(guild, typ, uid) {
         liste.push({ id: config.mitarbeiterRolle, allow: erlaubt });
     }
 
+    if (KATEGORIEN[typ].extraRolle) {
+        liste.push({ id: KATEGORIEN[typ].extraRolle, allow: erlaubt });
+    }
+
     return liste;
 }
 
-function ticketButtons(typ, eingestellt) {
+// Buttons im Ticket. status: false = offen, true = eingestellt, "abgelehnt" = abgelehnt
+function ticketButtons(typ, status) {
 
-    const buttons = [
+    const reihe1 = [
         new ButtonBuilder().setCustomId("tk_claim").setLabel("Übernehmen").setEmoji("🙋").setStyle(ButtonStyle.Primary)
     ];
 
     if (typ === "bewerbung") {
-        buttons.push(
+        reihe1.push(
             new ButtonBuilder()
                 .setCustomId("tk_hire")
-                .setLabel(eingestellt ? "Eingestellt" : "Einstellen")
+                .setLabel(status === true ? "Eingestellt" : "Einstellen")
                 .setEmoji("✅")
                 .setStyle(ButtonStyle.Success)
-                .setDisabled(!!eingestellt)
+                .setDisabled(!!status),
+            new ButtonBuilder()
+                .setCustomId("tk_reject")
+                .setLabel(status === "abgelehnt" ? "Abgelehnt" : "Ablehnen")
+                .setEmoji("❌")
+                .setStyle(ButtonStyle.Danger)
+                .setDisabled(!!status),
+            new ButtonBuilder()
+                .setCustomId("tk_interview")
+                .setLabel("Bewerbungsgespräch")
+                .setEmoji("🗣️")
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(!!status)
         );
     }
 
-    buttons.push(new ButtonBuilder().setCustomId("tk_close").setLabel("Schließen").setEmoji("🔒").setStyle(ButtonStyle.Danger));
+    reihe1.push(new ButtonBuilder().setCustomId("tk_add").setLabel("Person hinzufügen").setEmoji("➕").setStyle(ButtonStyle.Secondary));
 
-    return zeile(buttons);
+    const reihe2 = [new ButtonBuilder().setCustomId("tk_close").setLabel("Schließen").setEmoji("🔒").setStyle(ButtonStyle.Danger)];
+
+    return [zeile(reihe1), zeile(reihe2)];
 }
 
 
@@ -204,23 +225,21 @@ function kapazitaetFeld(n) {
     };
 }
 
-function supportEmbed(n) {
-    const knapp = n >= K.warnab;
+function supportEmbed() {
     return new EmbedBuilder()
         .setTitle("🎫 Ticket")
         .setColor(0x5865f2)
         .setDescription(
             "Du hast ein Anliegen oder brauchst Hilfe?\n" +
             "Wähle unten den **Grund** aus – dein Ticket wird sofort für dich erstellt.\n\n" +
-            "📣 **Beschwerden** – nur die Leitung sieht dein Ticket\n" +
-            "🤝 **Kooperationen** – nur die Leitung sieht dein Ticket\n" +
-            "📦 **Aufträge** – Team & Leitung\n" +
-            "💬 **Andere Anliegen** – Team & Leitung" +
-            (knapp ? "\n\n📝 **Bewerbungen:** Wir haben nur noch wenig Kapazität – bitte schreibe eine ordentliche Bewerbung." : "")
+            "📣 **Beschwerden**\n" +
+            "🤝 **Kooperationen**\n" +
+            "📦 **Aufträge**\n" +
+            "🎉 **Event anfragen**\n" +
+            "💬 **Andere Anliegen**"
         )
-        .addFields(kapazitaetFeld(n))
         .setImage(logoDa() ? "attachment://logo.png" : null)
-        .setFooter({ text: "Dein Ticket ist nur für dich und das Team sichtbar." });
+        .setFooter({ text: "Dein Ticket ist nur für dich und die Leitungsebene sichtbar." });
 }
 
 function bewerbungEmbed(n) {
@@ -265,7 +284,6 @@ async function scanPanels(guild) {
                 if (m.author.id !== guild.client.user.id) continue;
                 const id = m.components?.[0]?.components?.[0]?.customId;
                 if (id === "tk_bewerben") gefunden.push({ kanalId: kanal.id, msgId: m.id, typ: "bewerbung" });
-                if (id === "tk_select") gefunden.push({ kanalId: kanal.id, msgId: m.id, typ: "support" });
             }
         } catch (error) { /* kein Zugriff */ }
         await new Promise(r => setTimeout(r, 120));
@@ -283,7 +301,7 @@ async function aktualisiereKapazitaet(guild, scan = false) {
             try {
                 const kanal = await guild.channels.fetch(p.kanalId);
                 const msg = await kanal.messages.fetch(p.msgId);
-                await msg.edit({ embeds: [p.typ === "bewerbung" ? bewerbungEmbed(n) : supportEmbed(n)] });
+                await msg.edit({ embeds: [bewerbungEmbed(n)] });
             } catch (error) {
                 panels = panels.filter(x => x !== p);   // Panel gelöscht
             }
@@ -296,13 +314,13 @@ async function aktualisiereKapazitaet(guild, scan = false) {
 
 async function sendeSupportPanel(interaction) {
 
-    const embed = supportEmbed(mitarbeiterAnzahl(interaction.guild));
+    const embed = supportEmbed();
 
     const menu = new StringSelectMenuBuilder()
         .setCustomId("tk_select")
         .setPlaceholder("Grund für dein Ticket wählen …")
         .addOptions(
-            ["beschwerde", "kooperation", "auftrag", "anliegen"].map(key => ({
+            ["beschwerde", "kooperation", "auftrag", "event", "anliegen"].map(key => ({
                 label: KATEGORIEN[key].label,
                 description: KATEGORIEN[key].beschreibung,
                 value: key,
@@ -310,8 +328,7 @@ async function sendeSupportPanel(interaction) {
             }))
         );
 
-    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([menu])], files: logoFiles() });
-    panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "support" });
+    await interaction.channel.send({ embeds: [embed], components: [zeile([menu])], files: logoFiles() });
 
     return interaction.editReply({ content: "✅ Ticket-Panel wurde gesendet." });
 }
@@ -425,11 +442,12 @@ async function erstelleSupportTicket(interaction, typ) {
         .setTimestamp();
 
     const pingRolle = k.mitarbeiter ? config.mitarbeiterRolle : config.leitungRolle;
+    const extraPing = k.extraRolle ? ` <@&${k.extraRolle}>` : "";
 
     const msg = await kanal.send({
-        content: `<@${user.id}> <@&${pingRolle}>`,
+        content: `<@${user.id}> <@&${pingRolle}>${extraPing}`,
         embeds: [embed],
-        components: [ticketButtons(typ, false)]
+        components: ticketButtons(typ, false)
     });
 
     await msg.pin().catch(() => {});
@@ -522,7 +540,7 @@ async function erstelleBewerbung(interaction) {
     const msg = await kanal.send({
         content: `<@${user.id}> <@&${config.leitungRolle}>`,
         embeds: [embed],
-        components: [ticketButtons("bewerbung", false)]
+        components: ticketButtons("bewerbung", false)
     });
 
     await msg.pin().catch(() => {});
@@ -800,7 +818,7 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
         const embed = EmbedBuilder.from(interaction.message.embeds[0]).setColor(0x2ecc71);
         setzeFeld(embed, "Status", `🟢 Eingestellt von <@${interaction.user.id}>`);
 
-        await interaction.editReply({ embeds: [embed], components: [ticketButtons("bewerbung", true)] });
+        await interaction.editReply({ embeds: [embed], components: ticketButtons("bewerbung", true) });
 
         await interaction.channel.send({
             embeds: [
@@ -824,6 +842,168 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
         }
 
         return;
+    }
+
+    // ----- Bewerbung ablehnen (Leitung) -----
+    if (id === "tk_reject") {
+
+        if (!istLeitung(interaction.member)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        return interaction.showModal(new ModalBuilder()
+            .setCustomId("tk_rejectmodal")
+            .setTitle("Bewerbung ablehnen")
+            .addComponents(zeile([
+                new TextInputBuilder().setCustomId("grund").setLabel("Grund (optional)")
+                    .setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500)
+            ])));
+    }
+
+    if (interaction.isModalSubmit() && id === "tk_rejectmodal") {
+
+        if (!istLeitung(interaction.member)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        const t = parseTopic(interaction.channel?.topic);
+        if (!t || t.typ !== "bewerbung") return interaction.reply({ content: "❌ Das geht nur in einem Bewerbungs-Ticket.", ephemeral: true });
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const grund = interaction.fields.getTextInputValue("grund").trim();
+
+        const text =
+            "Leider hat es diesmal nicht gereicht. 😔\n" +
+            "Du kannst es gerne **in 1 Woche** noch einmal versuchen – wir freuen uns auf eine neue Bewerbung!" +
+            (grund ? `\n\n**Grund:** ${grund}` : "");
+
+        let dmOk = true;
+        try {
+            const user = await guild.client.users.fetch(t.uid);
+            await user.send(`🚕💎 **Deine Bewerbung bei Diamond Taxi**\n\n${text}`);
+        } catch (error) {
+            dmOk = false;
+        }
+
+        await interaction.channel.send({
+            embeds: [new EmbedBuilder()
+                .setTitle("❌ Bewerbung abgelehnt")
+                .setColor(0xe74c3c)
+                .setDescription(`<@${t.uid}>, ${text}`)
+                .setFooter({ text: `Abgelehnt von ${interaction.user.username}` })
+                .setTimestamp()]
+        });
+
+        const info = await holeInfoNachricht(interaction.channel);
+        if (info) {
+            const embed = EmbedBuilder.from(info.embeds[0]).setColor(0xe74c3c);
+            setzeFeld(embed, "Status", `🔴 Abgelehnt von <@${interaction.user.id}>`);
+            await info.edit({ embeds: [embed], components: ticketButtons("bewerbung", "abgelehnt") });
+        }
+
+        return interaction.editReply({ content: "✅ Die Bewerbung wurde abgelehnt." + (dmOk ? "" : "\n⚠️ DM konnte nicht zugestellt werden.") });
+    }
+
+    // ----- Bewerbungsgespräch (Leitung) -----
+    if (id === "tk_interview") {
+
+        if (!istLeitung(interaction.member)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene (Personalleitung und höher).", ephemeral: true });
+        }
+
+        const feld = (cid, label, ph) => zeile([new TextInputBuilder().setCustomId(cid).setLabel(label).setPlaceholder(ph)
+            .setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(60)]);
+
+        return interaction.showModal(new ModalBuilder()
+            .setCustomId("tk_interviewmodal")
+            .setTitle("Bewerbungsgespräch")
+            .addComponents(
+                feld("datum", "Datum (TT.MM.JJJJ)", "z. B. 20.12.2026"),
+                feld("uhrzeit", "Uhrzeit (HH:MM)", "z. B. 18:30"),
+                feld("ort", "Wo findet das Gespräch statt?", "z. B. Taxi-Zentrale")
+            ));
+    }
+
+    if (interaction.isModalSubmit() && id === "tk_interviewmodal") {
+
+        if (!istLeitung(interaction.member)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        const t = parseTopic(interaction.channel?.topic);
+        if (!t || t.typ !== "bewerbung") return interaction.reply({ content: "❌ Das geht nur in einem Bewerbungs-Ticket.", ephemeral: true });
+
+        const dm = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(interaction.fields.getTextInputValue("datum").trim());
+        const um = /^(\d{1,2})[:.](\d{2})$/.exec(interaction.fields.getTextInputValue("uhrzeit").trim());
+        const ort = interaction.fields.getTextInputValue("ort").trim();
+
+        if (!dm || !um) return interaction.reply({ content: "❌ Bitte Datum als TT.MM.JJJJ und Uhrzeit als HH:MM angeben.", ephemeral: true });
+
+        const termin = new Date(+dm[3], +dm[2] - 1, +dm[1], +um[1], +um[2], 0, 0);
+        if (isNaN(termin.getTime()) || termin.getTime() <= Date.now()) {
+            return interaction.reply({ content: "❌ Der Termin muss in der Zukunft liegen.", ephemeral: true });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const ts = Math.floor(termin.getTime() / 1000);
+
+        const embed = new EmbedBuilder()
+            .setTitle("🗣️ Bewerbungsgespräch geplant")
+            .setColor(0x3498db)
+            .addFields(
+                { name: "Bewerber", value: `<@${t.uid}>`, inline: true },
+                { name: "Gespräch mit", value: `<@${interaction.user.id}>`, inline: true },
+                { name: "Wann", value: `<t:${ts}:F> (<t:${ts}:R>)` },
+                { name: "Wo", value: ort },
+                { name: "Erinnerung", value: "⏳ 20 Minuten vorher per DM" }
+            )
+            .setFooter({ text: `diamond-taxi-gespraech|${ts}|${t.uid}|${interaction.user.id}|0` })
+            .setTimestamp();
+
+        const msg = await interaction.channel.send({ content: `<@${t.uid}>`, embeds: [embed] });
+
+        const dmText = `🗣️ **Bewerbungsgespräch bei Diamond Taxi**\n📅 <t:${ts}:F> (<t:${ts}:R>)\n📍 ${ort}\n20 Minuten vorher bekommst du noch eine Erinnerung.`;
+        let fehler = 0;
+        for (const uid of [t.uid, interaction.user.id]) {
+            try { await (await guild.client.users.fetch(uid)).send(dmText); } catch (error) { fehler++; }
+        }
+
+        termine = termine.filter(x => x.msgId !== msg.id);
+        termine.push({ kanalId: interaction.channel.id, msgId: msg.id, ts: termin.getTime(), bewerber: t.uid, leitung: interaction.user.id, ort, erinnert: false });
+
+        return interaction.editReply({ content: "✅ Das Gespräch wurde eingetragen, beide wurden per DM informiert." + (fehler ? "\n⚠️ Mindestens eine DM konnte nicht zugestellt werden." : "") });
+    }
+
+    // ----- Person hinzufügen -----
+    if (id === "tk_add") {
+
+        if (!topic || !darfBearbeiten(interaction.member, topic.typ)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        return interaction.reply({
+            content: "Wen möchtest du zu diesem Ticket hinzufügen?",
+            components: [zeile([new UserSelectMenuBuilder().setCustomId("tk_addsel").setPlaceholder("Person(en) auswählen").setMinValues(1).setMaxValues(10)])],
+            ephemeral: true
+        });
+    }
+
+    if (interaction.isUserSelectMenu() && id === "tk_addsel") {
+
+        if (!topic || !darfBearbeiten(interaction.member, topic.typ)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        for (const uid of interaction.values) {
+            await interaction.channel.permissionOverwrites.edit(uid, {
+                ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true
+            });
+        }
+
+        await interaction.update({ content: `✅ ${interaction.values.map(u => `<@${u}>`).join(", ")} hinzugefügt.`, components: [] });
+        return interaction.channel.send(`➕ ${interaction.values.map(u => `<@${u}>`).join(", ")} wurde${interaction.values.length > 1 ? "n" : ""} von <@${interaction.user.id}> zum Ticket hinzugefügt.`);
     }
 
     // ----- Schließen: Bestätigung -----
@@ -868,4 +1048,75 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
 }
 
 
-module.exports = { handleBefehl, handleKomponente, handleNachricht, aktualisiereKapazitaet };
+// ---------- Bewerbungsgespräche: Erinnerung 20 Minuten vorher ----------
+
+let termine = [];          // { kanalId, msgId, ts, bewerber, leitung, ort, erinnert }
+let termineGeladen = 0;
+
+async function ladeTermine(guild) {
+    termineGeladen = Date.now();
+    const liste = [];
+    for (const kanal of guild.channels.cache.values()) {
+        if (kanal.type !== ChannelType.GuildText || !(kanal.topic || "").startsWith("ticket|bewerbung|")) continue;
+        try {
+            const msgs = await kanal.messages.fetch({ limit: 30 });
+            for (const m of msgs.values()) {
+                const f = (m.embeds[0]?.footer?.text || "").split("|");
+                if (m.author.id !== guild.client.user.id || f[0] !== "diamond-taxi-gespraech") continue;
+                liste.push({
+                    kanalId: kanal.id, msgId: m.id, ts: Number(f[1]) * 1000, bewerber: f[2], leitung: f[3],
+                    ort: m.embeds[0].fields.find(x => x.name === "Wo")?.value || "Diamond Taxi", erinnert: f[4] === "1"
+                });
+            }
+        } catch (error) { /* kein Zugriff */ }
+    }
+    termine = liste;
+}
+
+// jede Minute aufrufen
+async function pruefeGespraechsErinnerungen(guild) {
+    try {
+        if (Date.now() - termineGeladen > 30 * 60 * 1000) await ladeTermine(guild);
+
+        const jetzt = Date.now();
+        termine = termine.filter(x => x.ts > jetzt - 60 * 60 * 1000);   // Termine, die über eine Stunde her sind, vergessen
+
+        for (const x of termine) {
+            if (x.erinnert || x.ts - jetzt > 20 * 60 * 1000 || x.ts < jetzt - 5 * 60 * 1000) continue;
+            x.erinnert = true;
+
+            for (const uid of [x.bewerber, x.leitung]) {
+                try {
+                    await (await guild.client.users.fetch(uid)).send(
+                        `⏰ **Erinnerung:** Dein Bewerbungsgespräch bei Diamond Taxi beginnt um <t:${Math.floor(x.ts / 1000)}:t> (<t:${Math.floor(x.ts / 1000)}:R>).\n📍 ${x.ort}`);
+                } catch (error) { /* DMs aus */ }
+            }
+
+            try {
+                const kanal = await guild.channels.fetch(x.kanalId);
+                const msg = await kanal.messages.fetch(x.msgId);
+                const f = msg.embeds[0].footer.text.split("|");
+                f[4] = "1";
+                const embed = EmbedBuilder.from(msg.embeds[0]).setFooter({ text: f.join("|") });
+                setzeFeld(embed, "Erinnerung", "✅ Gesendet");
+                await msg.edit({ embeds: [embed] });
+            } catch (error) { /* Ticket weg */ }
+        }
+    } catch (error) {
+        console.error("Gespräch-Erinnerung fehlgeschlagen:", error.message);
+    }
+}
+
+
+// Offene Tickets einer Person (z. B. beim Austritt) schließen; der Verlauf bleibt im Ticket-Log
+async function loescheTicketsVon(guild, uid) {
+    for (const kanal of guild.channels.cache.values()) {
+        const t = parseTopic(kanal.topic);
+        if (t && t.uid === uid) {
+            try { await schliesseTicket(guild, kanal, guild.client.user.id, "0"); } catch (error) { console.error("Ticket löschen fehlgeschlagen:", error.message); }
+        }
+    }
+}
+
+
+module.exports = { handleBefehl, handleKomponente, handleNachricht, aktualisiereKapazitaet, pruefeGespraechsErinnerungen, loescheTicketsVon };

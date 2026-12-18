@@ -195,23 +195,6 @@ module.exports = [
 
 
     new SlashCommandBuilder()
-        .setName("gespräch")
-        .setDescription("Trägt ein Bewerbungsgespräch ein und informiert beide Seiten per DM")
-        .addStringOption(option =>
-            option.setName("datum").setDescription("Datum, Format TT.MM.JJJJ").setRequired(true)
-        )
-        .addStringOption(option =>
-            option.setName("uhrzeit").setDescription("Uhrzeit, Format HH:MM").setRequired(true)
-        )
-        .addStringOption(option =>
-            option.setName("ort").setDescription("Ort des Gesprächs").setRequired(true)
-        )
-        .addUserOption(option =>
-            option.setName("bewerber").setDescription("Der Bewerber (im Bewerbungs-Ticket nicht nötig)").setRequired(false)
-        ),
-
-
-    new SlashCommandBuilder()
         .setName("sanktion")
         .setDescription("Sanktionen & Strikes verwalten")
         .addSubcommand(sub =>
