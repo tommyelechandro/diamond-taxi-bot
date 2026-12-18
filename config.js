@@ -101,7 +101,16 @@ module.exports = {
         sonderzahlungKanal: "1572342480123461874", // Sonntag 15 Uhr: Rechnung, Sonntag 20 Uhr: Stempeluhr-Bonus
 
         bonus: { min: 1000, max: 3000, schritt: 10, arten: ["taxi", "tour"] },   // Zufalls-Bonus pro Fahrt (fair verteilt), Limousine/Bus = 0
-        limoRichtpreise: { "30": 150000, "60": 250000 },           // Richtpreise Limousine
+        // Limousinen-Preise (Selbstfahrer / mit Chauffeur). Extras wie Champagner kosten extra.
+        limoPreise: {
+            s30: { label: "Selbstfahrer · 30 Minuten", preis: 180000 },
+            s60: { label: "Selbstfahrer · 1 Stunde", preis: 250000 },
+            s60p: { label: "Selbstfahrer · über 1 Stunde", preis: 400000 },
+            c30: { label: "Chauffeur · 30 Minuten", preis: 280000 },
+            c60: { label: "Chauffeur · 1 Stunde", preis: 520000 },
+            c60p: { label: "Chauffeur · über 1 Std. (je 30 Min +300.000)", preis: 820000 }
+        },
+        limoAbgabeStelle: { rolle: "1489698355507499169", person: "1029767140561129522" },   // hier wird das Geld abgegeben
         abgabeAnteil: 0.85,                                        // 85 % der Limousinen-Einnahmen gehen an die Firma
         loeschFensterStunden: 8                                    // Fahrten dürfen nur so lange gelöscht werden
     },
@@ -176,6 +185,9 @@ module.exports = {
 
     // Freitags-Abschluss: alles vor Montag 01:00 dieser Woche gilt automatisch als bezahlt
     autoBezahlung: { wochentag: 5, stunde: 12, grenze: 250000 },
+
+    // Kapazität: ab "warnab" Mitarbeitern ändert sich der Bewerbungs-Text, Live-Tracker zeigt freie Plätze
+    kapazitaet: { max: 40, warnab: 35 },
 
     events: { kanal: "1581428658067865630" },
 

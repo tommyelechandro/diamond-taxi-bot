@@ -80,6 +80,7 @@ async function aktualisiereTeamliste(guild) {
     await guild.members.fetch();
 
     flugschein.aktualisiere(guild).catch(() => {});
+    tickets.aktualisiereKapazitaet(guild).catch(() => {});
 
     const felder = [];
 
@@ -944,6 +945,8 @@ async function mitarbeiterVerlassen(member) {
         await akteKanal.send({ content: `<@&${config.leitungRolle}>`, embeds: [embed] }).catch(() => {});
     }
 
+    await require("./teamupdate.js").kuendigung(guild, uid, name, rang, "Hat den Server verlassen (automatische Kündigung)");
+
     try {
         const leitungKanal = await guild.channels.fetch(config.berichte.kanal);
         await leitungKanal.send({ content: `<@&${config.leitungRolle}>`, embeds: [embed] });
@@ -1584,6 +1587,10 @@ const handleInteraction = async (interaction) => {
 
             await interaction.reply({ embeds: [embed] });
 
+            if (interaction.channelId !== config.teamUpdateKanal) {
+                await require("./teamupdate.js").einstellung(interaction.guild, user.id, rang + (zusatz ? ` + ${zusatz}` : ""), grund, interaction.user.id);
+            }
+
             try {
                 await aktualisiereTeamliste(interaction.guild);
             } catch (error) {
@@ -1697,6 +1704,7 @@ const handleInteraction = async (interaction) => {
 
             const grund = interaction.options.getString("grund");
 
+            const kuendigungRang = Object.keys(config.rollen).find(n => user.roles.cache.has(config.rollen[n])) || null;
 
             try {
                 await user.send(
@@ -1739,6 +1747,10 @@ const handleInteraction = async (interaction) => {
 
 
             await interaction.reply({ embeds: [embed] });
+
+            if (interaction.channelId !== config.teamUpdateKanal) {
+                await require("./teamupdate.js").kuendigung(interaction.guild, user.id, user.displayName, kuendigungRang, grund);
+            }
 
             try {
                 await aktualisiereTeamliste(interaction.guild);
@@ -1794,6 +1806,7 @@ handleInteraction.aktualisiereFlugscheine = flugschein.aktualisiere;
 handleInteraction.freitagsAbschluss = guild => require("./autozahlung.js").laufe(guild);
 handleInteraction.eventTick = eventmodul.tick;
 handleInteraction.eventTestErledigt = eventmodul.istTestErledigt;
+handleInteraction.kapazitaetScan = guild => tickets.aktualisiereKapazitaet(guild, true);
 handleInteraction.posteFahrerDerWoche = guild => berichte.posteFahrerDerWoche(guild, berichtHelfer);
 
 // Neue Nachrichten: Anti-Bot-Kanal (Auto-Bann) und Bewerbungs-Tickets (Ausweis-Bilder)

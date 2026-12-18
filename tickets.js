@@ -10,8 +10,7 @@ const {
     TextInputStyle,
     ChannelType,
     PermissionFlagsBits,
-    AttachmentBuilder,
-    UserSelectMenuBuilder
+    AttachmentBuilder
 } = require("discord.js");
 const config = require("./config.js");
 const syslog = require("./syslog.js");
@@ -29,9 +28,8 @@ const cfg = config.tickets;
 const KATEGORIEN = {
     beschwerde: { label: "Beschwerden", emoji: "📣", beschreibung: "Du möchtest dich beschweren", mitarbeiter: false, farbe: 0xe74c3c },
     kooperation: { label: "Kooperationen", emoji: "🤝", beschreibung: "Anfragen zu Kooperationen", mitarbeiter: false, farbe: 0x3498db },
-    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: false, farbe: 0xf1c40f },
-    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: false, farbe: 0x9b59b6 },
-    event: { label: "Event anfragen", emoji: "🎉", beschreibung: "Du möchtest ein Event bei uns anfragen", mitarbeiter: false, extraRolle: "Eventmanagement", farbe: 0xe91e63 },
+    auftrag: { label: "Aufträge", emoji: "📦", beschreibung: "Du möchtest einen Auftrag erteilen", mitarbeiter: true, farbe: 0xf1c40f },
+    anliegen: { label: "Andere Anliegen", emoji: "💬", beschreibung: "Alles andere, was du auf dem Herzen hast", mitarbeiter: true, farbe: 0x9b59b6 },
     bewerbung: { label: "Bewerbung", emoji: "📝", beschreibung: "Bewerbung bei Diamond Taxi", mitarbeiter: false, farbe: 0x2ecc71 }
 };
 
@@ -44,33 +42,6 @@ function logoDatei() {
     return new AttachmentBuilder(path.join(__dirname, "logo.png"), { name: "logo.png" });
 }
 
-// Sendet eine Nachricht mit Logo. Hängt der Upload (>20 Sek.) oder schlägt er fehl, geht sie ohne Logo raus.
-async function sendeMitLogo(channel, payload) {
-
-    let letzterFehler;
-
-    for (const wartezeit of [60000]) {
-        try {
-            return await Promise.race([
-                channel.send({ ...payload, files: [logoDatei()] }),
-                new Promise((_, reject) => setTimeout(() => reject(new Error("Logo-Upload Timeout")), wartezeit))
-            ]);
-        } catch (error) {
-            letzterFehler = error;
-            console.error(`Senden mit Logo fehlgeschlagen (${wartezeit / 1000}s-Versuch):`, error.message);
-        }
-    }
-
-    {
-        const error = letzterFehler;
-        console.error("Senden mit Logo endgültig fehlgeschlagen, sende ohne Logo:", error.message);
-
-        const embeds = (payload.embeds || []).map(e => EmbedBuilder.from(e).setImage(null).setThumbnail(null));
-        return channel.send({ ...payload, embeds });
-    }
-}
-
-
 function leitungsRollen() {
     return [...new Set([config.leitungRolle, ...config.leitungsebene])];
 }
@@ -82,10 +53,7 @@ function istLeitung(member) {
 
 function darfBearbeiten(member, typ) {
     if (istLeitung(member)) return true;
-    const k = KATEGORIEN[typ];
-    if (!k) return false;
-    if (k.extraRolle && member.roles.cache.has(config.zusatzRollen[k.extraRolle])) return true;
-    return !!(k.mitarbeiter && member.roles.cache.has(config.mitarbeiterRolle));
+    return !!(KATEGORIEN[typ] && KATEGORIEN[typ].mitarbeiter && member.roles.cache.has(config.mitarbeiterRolle));
 }
 
 function parseTopic(topic) {
@@ -155,10 +123,6 @@ function berechtigungen(guild, typ, uid) {
         liste.push({ id: config.mitarbeiterRolle, allow: erlaubt });
     }
 
-    if (KATEGORIEN[typ].extraRolle) {
-        liste.push({ id: config.zusatzRollen[KATEGORIEN[typ].extraRolle], allow: erlaubt });
-    }
-
     return liste;
 }
 
@@ -178,8 +142,6 @@ function ticketButtons(typ, eingestellt) {
                 .setDisabled(!!eingestellt)
         );
     }
-
-    buttons.push(new ButtonBuilder().setCustomId("tk_add").setLabel("Person hinzufügen").setEmoji("👥").setStyle(ButtonStyle.Secondary));
 
     buttons.push(new ButtonBuilder().setCustomId("tk_close").setLabel("Schließen").setEmoji("🔒").setStyle(ButtonStyle.Danger));
 
@@ -210,9 +172,30 @@ async function holeInfoNachricht(channel) {
 
 // ---------- Panels ----------
 
-async function sendeSupportPanel(interaction) {
+// ---------- Kapazität (Live-Tracker) ----------
 
-    const embed = new EmbedBuilder()
+const K = config.kapazitaet || { max: 40, warnab: 35 };
+
+function mitarbeiterAnzahl(guild) {
+    const rolle = guild.roles.cache.get(config.mitarbeiterRolle);
+    return rolle ? rolle.members.filter(m => !m.user.bot).size : 0;
+}
+
+function kapazitaetFeld(n) {
+    const frei = Math.max(0, K.max - n);
+    return {
+        name: "📊 Live-Tracker",
+        value:
+            `👥 **${n}/${K.max}** Plätze bereits besetzt\n` +
+            (frei > 0
+                ? `${frei <= 5 ? "🟠" : "🟢"} Noch **${frei} Platz${frei === 1 ? "" : "e"}** frei`
+                : "🔴 Aktuell sind **alle Plätze besetzt**")
+    };
+}
+
+function supportEmbed(n) {
+    const knapp = n >= K.warnab;
+    return new EmbedBuilder()
         .setTitle("🎫 Ticket")
         .setColor(0x5865f2)
         .setDescription(
@@ -220,38 +203,27 @@ async function sendeSupportPanel(interaction) {
             "Wähle unten den **Grund** aus – dein Ticket wird sofort für dich erstellt.\n\n" +
             "📣 **Beschwerden** – nur die Leitung sieht dein Ticket\n" +
             "🤝 **Kooperationen** – nur die Leitung sieht dein Ticket\n" +
-            "📦 **Aufträge** – nur die Leitung sieht dein Ticket\n" +
-            "💬 **Andere Anliegen** – nur die Leitung sieht dein Ticket\n" +
-            "🎉 **Event anfragen** – nur die Leitung sieht dein Ticket"
+            "📦 **Aufträge** – Team & Leitung\n" +
+            "💬 **Andere Anliegen** – Team & Leitung" +
+            (knapp ? "\n\n📝 **Bewerbungen:** Wir haben nur noch wenig Kapazität – bitte schreibe eine ordentliche Bewerbung." : "")
         )
+        .addFields(kapazitaetFeld(n))
         .setImage("attachment://logo.png")
-        .setFooter({ text: "Dein Ticket ist nur für dich und die Leitungsebene sichtbar." });
-
-    const menu = new StringSelectMenuBuilder()
-        .setCustomId("tk_select")
-        .setPlaceholder("Grund für dein Ticket wählen …")
-        .addOptions(
-            ["beschwerde", "kooperation", "auftrag", "anliegen", "event"].map(key => ({
-                label: KATEGORIEN[key].label,
-                description: KATEGORIEN[key].beschreibung,
-                value: key,
-                emoji: KATEGORIEN[key].emoji
-            }))
-        );
-
-    await sendeMitLogo(interaction.channel, { embeds: [embed], components: [zeile([menu])] });
-
-    return interaction.editReply({ content: "✅ Ticket-Panel wurde gesendet." });
+        .setFooter({ text: "Dein Ticket ist nur für dich und das Team sichtbar." });
 }
 
+function bewerbungEmbed(n) {
+    const knapp = n >= K.warnab;
+    const einleitung = knapp
+        ? "⚠️ **Wir haben aktuell nur noch wenig Kapazität!**\n" +
+          "Bitte schreibe deshalb eine **ausführliche und ehrliche Bewerbung** – nur überzeugende Bewerbungen können wir noch berücksichtigen.\n\n"
+        : "Du möchtest Teil unseres Teams werden? Dann freuen wir uns auf deine Bewerbung!\n\n";
 
-async function sendeBewerbungPanel(interaction) {
-
-    const embed = new EmbedBuilder()
+    return new EmbedBuilder()
         .setTitle("💎🚕 Bewerbungen – Diamond Taxi")
-        .setColor(0x2ecc71)
+        .setColor(knapp ? 0xe67e22 : 0x2ecc71)
         .setDescription(
-            "Du möchtest Teil unseres Teams werden? Dann freuen wir uns auf deine Bewerbung!\n\n" +
+            einleitung +
             "**Voraussetzungen:**\n" +
             "• 🪪 Mindestens Visumstufe 1\n" +
             "• 🗺️ Grundkenntnisse über Los Santos\n" +
@@ -261,8 +233,82 @@ async function sendeBewerbungPanel(interaction) {
             "✍️ Bitte schreibe deine Bewerbung selbst.\n\n" +
             "Wir freuen uns auf deine Bewerbung! 💎🚕"
         )
+        .addFields(kapazitaetFeld(n))
         .setImage("attachment://logo.png")
         .setFooter({ text: "Klicke auf „Jetzt bewerben“ und fülle das Formular aus." });
+}
+
+// Panels merken, damit der Tracker live aktualisiert werden kann
+let panels = [];            // { kanalId, msgId, typ }
+let letzterScan = 0;
+
+async function scanPanels(guild) {
+    letzterScan = Date.now();
+    const gefunden = [];
+    for (const kanal of guild.channels.cache.values()) {
+        if (kanal.type !== ChannelType.GuildText) continue;
+        if (/^(ticket|akte|kk)\|/.test(kanal.topic || "")) continue;
+        try {
+            const msgs = await kanal.messages.fetch({ limit: 15 });
+            for (const m of msgs.values()) {
+                if (m.author.id !== guild.client.user.id) continue;
+                const id = m.components?.[0]?.components?.[0]?.customId;
+                if (id === "tk_bewerben") gefunden.push({ kanalId: kanal.id, msgId: m.id, typ: "bewerbung" });
+                if (id === "tk_select") gefunden.push({ kanalId: kanal.id, msgId: m.id, typ: "support" });
+            }
+        } catch (error) { /* kein Zugriff */ }
+        await new Promise(r => setTimeout(r, 120));
+    }
+    panels = gefunden;
+}
+
+async function aktualisiereKapazitaet(guild, scan = false) {
+    try {
+        if (scan || (!panels.length && Date.now() - letzterScan > 6 * 3600 * 1000)) await scanPanels(guild);
+        await guild.members.fetch();
+        const n = mitarbeiterAnzahl(guild);
+
+        for (const p of panels) {
+            try {
+                const kanal = await guild.channels.fetch(p.kanalId);
+                const msg = await kanal.messages.fetch(p.msgId);
+                await msg.edit({ embeds: [p.typ === "bewerbung" ? bewerbungEmbed(n) : supportEmbed(n)] });
+            } catch (error) {
+                panels = panels.filter(x => x !== p);   // Panel gelöscht
+            }
+        }
+    } catch (error) {
+        console.error("Kapazitäts-Tracker fehlgeschlagen:", error.message);
+    }
+}
+
+
+async function sendeSupportPanel(interaction) {
+
+    const embed = supportEmbed(mitarbeiterAnzahl(interaction.guild));
+
+    const menu = new StringSelectMenuBuilder()
+        .setCustomId("tk_select")
+        .setPlaceholder("Grund für dein Ticket wählen …")
+        .addOptions(
+            ["beschwerde", "kooperation", "auftrag", "anliegen"].map(key => ({
+                label: KATEGORIEN[key].label,
+                description: KATEGORIEN[key].beschreibung,
+                value: key,
+                emoji: KATEGORIEN[key].emoji
+            }))
+        );
+
+    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([menu])], files: [logoDatei()] });
+    panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "support" });
+
+    return interaction.editReply({ content: "✅ Ticket-Panel wurde gesendet." });
+}
+
+
+async function sendeBewerbungPanel(interaction) {
+
+    const embed = bewerbungEmbed(mitarbeiterAnzahl(interaction.guild));
 
     const button = new ButtonBuilder()
         .setCustomId("tk_bewerben")
@@ -270,7 +316,8 @@ async function sendeBewerbungPanel(interaction) {
         .setEmoji("📝")
         .setStyle(ButtonStyle.Success);
 
-    await sendeMitLogo(interaction.channel, { embeds: [embed], components: [zeile([button])] });
+    const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([button])], files: [logoDatei()] });
+    panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "bewerbung" });
 
     return interaction.editReply({ content: "✅ Bewerbungs-Panel wurde gesendet." });
 }
@@ -285,17 +332,8 @@ async function handleBefehl(interaction) {
 
     await interaction.deferReply({ ephemeral: true });
 
-    try {
-        if (interaction.commandName === "ticket") return await sendeSupportPanel(interaction);
-        if (interaction.commandName === "bewerbung") return await sendeBewerbungPanel(interaction);
-    } catch (error) {
-        console.error("Panel senden fehlgeschlagen:", error);
-        syslog.log(interaction.guild, "Panel senden fehlgeschlagen", error.stack || error.message);
-        return interaction.editReply({
-            content: "❌ Panel konnte nicht gesendet werden: " + error.message +
-                "\nPrüfe, ob der Bot in diesem Kanal Nachrichten senden, Dateien anhängen und Links einbetten darf."
-        });
-    }
+    if (interaction.commandName === "ticket") return sendeSupportPanel(interaction);
+    if (interaction.commandName === "bewerbung") return sendeBewerbungPanel(interaction);
 }
 
 
@@ -371,10 +409,9 @@ async function erstelleSupportTicket(interaction, typ) {
         .setTimestamp();
 
     const pingRolle = k.mitarbeiter ? config.mitarbeiterRolle : config.leitungRolle;
-    const extraPing = k.extraRolle ? ` <@&${config.zusatzRollen[k.extraRolle]}>` : "";
 
     const msg = await kanal.send({
-        content: `<@${user.id}> <@&${pingRolle}>${extraPing}`,
+        content: `<@${user.id}> <@&${pingRolle}>`,
         embeds: [embed],
         components: [ticketButtons(typ, false)]
     });
@@ -394,11 +431,6 @@ async function zeigeBewerbungsFormular(interaction) {
     if (findeOffenes(guild, "bewerbung", interaction.user.id)) {
         const k = findeOffenes(guild, "bewerbung", interaction.user.id);
         return interaction.reply({ content: `❌ Du hast bereits eine offene Bewerbung: <#${k.id}>`, ephemeral: true });
-    }
-
-    const sperre = await require("./hausverbot.js").bewerbungsSperre(guild, interaction.user.id, null);
-    if (sperre) {
-        return interaction.reply({ content: "🚫 Du bist aktuell für Bewerbungen gesperrt.", ephemeral: true });
     }
 
     const geschlossen = await Promise.race([
@@ -450,10 +482,6 @@ async function erstelleBewerbung(interaction) {
     }
 
     const v = id => interaction.fields.getTextInputValue(id).trim();
-
-    if (await require("./hausverbot.js").bewerbungsSperre(guild, user.id, v("name"))) {
-        return interaction.editReply({ content: "🚫 Du bist aktuell für Bewerbungen gesperrt." });
-    }
 
     const kanal = await erstelleKanal(guild, "bewerbung", user);
     const k = KATEGORIEN.bewerbung;
@@ -675,20 +703,6 @@ async function schliesseTicket(guild, channel, schliesserId, betreuerId) {
 }
 
 
-// Wenn jemand den Server verlässt: alle seine Tickets schließen/löschen (Verlauf kommt ins Ticket-Log)
-async function loescheTicketsVon(guild, uid) {
-
-    const kanaele = guild.channels.cache.filter(c => {
-        const t = parseTopic(c.topic);
-        return t && t.uid === uid;
-    });
-
-    for (const kanal of kanaele.values()) {
-        await schliesseTicket(guild, kanal, guild.client.user.id, "0");
-    }
-}
-
-
 async function handleKomponente(interaction, aktualisiereTeamliste) {
 
     const id = interaction.customId;
@@ -708,44 +722,9 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
         return erstelleBewerbung(interaction);
     }
 
-    // ----- Person zum Ticket hinzufügen -----
-    if (interaction.isUserSelectMenu() && id === "tk_addsel") {
-
-        const t = parseTopic(interaction.channel?.topic);
-
-        if (!t || !darfBearbeiten(interaction.member, t.typ)) {
-            return interaction.update({ content: "❌ Das dürfen nur Mitarbeiter mit Zugriff auf dieses Ticket.", components: [] });
-        }
-
-        for (const uid of interaction.values) {
-            await interaction.channel.permissionOverwrites.edit(uid, {
-                ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true, EmbedLinks: true
-            });
-        }
-
-        await interaction.update({ content: "✅ Hinzugefügt.", components: [] });
-
-        return interaction.channel.send(`👥 ${interaction.values.map(u => `<@${u}>`).join(", ")} wurde(n) von <@${interaction.user.id}> zum Ticket hinzugefügt.`);
-    }
-
     if (!interaction.isButton()) return;
 
     const topic = parseTopic(interaction.channel?.topic);
-
-    if (id === "tk_add") {
-
-        if (!topic || !darfBearbeiten(interaction.member, topic.typ)) {
-            return interaction.reply({ content: "❌ Das dürfen nur Mitarbeiter mit Zugriff auf dieses Ticket.", ephemeral: true });
-        }
-
-        return interaction.reply({
-            content: "👥 Wen möchtest du zum Ticket hinzufügen?",
-            components: [new ActionRowBuilder().addComponents(
-                new UserSelectMenuBuilder().setCustomId("tk_addsel").setPlaceholder("Person(en) auswählen").setMinValues(1).setMaxValues(5)
-            )],
-            ephemeral: true
-        });
-    }
 
     // ----- Übernehmen -----
     if (id === "tk_claim") {
@@ -820,13 +799,13 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
             ]
         });
 
+        await require("./teamupdate.js").einstellung(guild, meta.uid, "Praktikant", "Bewerbung über Ticket", interaction.user.id);
+
         try {
             await aktualisiereTeamliste(guild);
         } catch (error) {
             console.error("Teamliste-Update fehlgeschlagen:", error.message);
         }
-
-        await require("./akten.js").legeAn(guild, member, { rang: "Praktikant", von: interaction.user.id });
 
         return;
     }
@@ -873,4 +852,4 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
 }
 
 
-module.exports = { handleBefehl, handleKomponente, handleNachricht, loescheTicketsVon };
+module.exports = { handleBefehl, handleKomponente, handleNachricht, aktualisiereKapazitaet };

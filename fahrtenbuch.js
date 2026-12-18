@@ -354,21 +354,34 @@ function artMenu() {
         })));
 }
 
+const LIMO_PREISLISTE =
+    "✦ **DIAMOND TAXI** ✦ – *Exclusive Limousine Service*\n\n" +
+    "◆ **LIMOUSINE · SELBSTFAHRER**\n30 Minuten · $180.000\n1 Stunde · $250.000\nÜber 1 Stunde · $400.000\n\n" +
+    "◇ **LIMOUSINE · MIT CHAUFFEUR**\n30 Minuten · $280.000\n1 Stunde · $520.000\nÜber 1 Stunde je 30 Min · $300.000 extra\n\n" +
+    "Extras wie Champagner kosten extra.";
+
+function limoHinweis() {
+    const s = fb.limoAbgabeStelle;
+    return `${LIMO_PREISLISTE}\n\n<@&${config.mitarbeiterRolle}> Bitte haltet euch an diese Preise.\n` +
+        `Das Geld ist bei der <@&${s.rolle}> oder <@${s.person}> abzugeben. Ihr bekommt einen Teil der Bezahlung.\n\n` +
+        "**Wie lange / welche Art war die Limousinenfahrt?**";
+}
+
 function dauerMenu() {
     return new StringSelectMenuBuilder()
         .setCustomId("fb_dauer")
-        .setPlaceholder("Dauer der Limousinenfahrt")
+        .setPlaceholder("Art und Dauer der Limousinenfahrt")
         .addOptions(
-            { label: `30 Minuten – Richtpreis ${formatBetrag(fb.limoRichtpreise["30"])}`, value: "30" },
-            { label: `1 Stunde – Richtpreis ${formatBetrag(fb.limoRichtpreise["60"])}`, value: "60" },
-            { label: "Länger / anderer Preis", value: "x" }
+            ...Object.entries(fb.limoPreise).map(([key, p]) => ({
+                label: `${p.label} – ${formatBetrag(p.preis)}`.slice(0, 100), value: key
+            })),
+            { label: "Anderer Preis / Extras (z. B. Champagner)", value: "x" }
         );
 }
 
 function dauerText(key) {
-    if (key === "30") return `30 Minuten (Richtpreis ${formatBetrag(fb.limoRichtpreise["30"])})`;
-    if (key === "60") return `1 Stunde (Richtpreis ${formatBetrag(fb.limoRichtpreise["60"])})`;
-    return "Länger / anderer Preis";
+    const p = fb.limoPreise[key];
+    return p ? `${p.label} (Richtpreis ${formatBetrag(p.preis)})` : "Anderer Preis / Extras";
 }
 
 const mitfahrerSpeicher = new Map();   // Schlüssel -> { ids, ts }
@@ -404,7 +417,7 @@ function baueModal(art, dauerKey, ausId = "0") {
 
     if (art === "limousine") {
 
-        const richt = fb.limoRichtpreise[dauerKey];
+        const richt = fb.limoPreise[dauerKey] ? fb.limoPreise[dauerKey].preis : null;
 
         const betrag = new TextInputBuilder()
             .setCustomId("betrag")
@@ -884,7 +897,7 @@ async function handleKomponente(interaction) {
             const art = interaction.values[0];
 
             if (art === "limousine") {
-                return interaction.update({ content: "Wie lange war die Limousinenfahrt?", components: [zeile([dauerMenu()])] });
+                return interaction.update({ content: limoHinweis(), components: [zeile([dauerMenu()])] });
             }
 
             return interaction.update(ausbilderSchritt(art, "-"));

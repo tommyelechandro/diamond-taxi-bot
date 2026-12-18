@@ -246,6 +246,14 @@ client.once("ready", async () => {
     periodischerCheck();
     setInterval(periodischerCheck, 15 * 60 * 1000);
 
+    // Ticket-Panels (Live-Tracker freie Plätze): einmal beim Start suchen, dann alle 3 Stunden auffrischen
+    const kapazitaetCheck = () => {
+        const g = client.guilds.cache.get(config.serverId);
+        if (g && handleEvents.kapazitaetScan) handleEvents.kapazitaetScan(g).catch(() => {});
+    };
+    setTimeout(kapazitaetCheck, 20 * 1000);
+    setInterval(kapazitaetCheck, 3 * 60 * 60 * 1000);
+
 
     // Sonntag 15:00 Uhr (deutsche Zeit): komplette Wochen-Auszahlung (Stunden-Sonderzahlung,
     // Fahrtenbuch-Bonus, Nachtschicht). Wird jede Minute geprüft, damit sie pünktlich um 15 Uhr kommt.

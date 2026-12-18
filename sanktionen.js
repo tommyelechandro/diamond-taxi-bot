@@ -452,6 +452,9 @@ async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
     await require("./akten.js").schliesse(guild, zielId, "Automatische Kündigung (Strike-Limit / schwerer Verstoß)");
     await markiereAlleBezahlt(guild, zielId);
 
+    const rangName = Object.keys(config.rollen).find(n => ids.includes(config.rollen[n])) || null;
+    await require("./teamupdate.js").kuendigung(guild, zielId, member.displayName, rangName, "Automatische Kündigung (Strike-Limit bzw. schwerer Verstoß)");
+
     try {
         await aktualisiereTeamliste(guild);
     } catch (error) {
