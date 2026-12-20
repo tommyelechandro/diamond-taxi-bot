@@ -77,11 +77,11 @@ function parseTopic(topic) {
 function parseMeta(embed) {
     const t = (embed?.footer?.text || "").split("|");
     if (t[0] !== "diamond-taxi-ticket") return null;
-    return { typ: t[1], uid: t[2], betreuer: t[3], bilder: parseInt(t[4], 10) || 0 };
+    return { typ: t[1], uid: t[2], betreuer: t[3], bilder: parseInt(t[4], 10) || 0, warte: t[5] || "0" };
 }
 
 function metaText(m) {
-    return `diamond-taxi-ticket|${m.typ}|${m.uid}|${m.betreuer || "0"}|${m.bilder || 0}`;
+    return `diamond-taxi-ticket|${m.typ}|${m.uid}|${m.betreuer || "0"}|${m.bilder || 0}|${m.warte || "0"}`;
 }
 
 function setzeFeld(embed, name, value) {
@@ -243,15 +243,27 @@ function supportEmbed() {
 }
 
 function bewerbungEmbed(n) {
+    const voll = n >= K.max;
     const knapp = n >= K.warnab;
-    const einleitung = knapp
-        ? "⚠️ **Wir haben aktuell nur noch wenig Kapazität!**\n" +
-          "Bitte schreibe deshalb eine **ausführliche und ehrliche Bewerbung** – nur überzeugende Bewerbungen können wir noch berücksichtigen.\n\n"
-        : "Du möchtest Teil unseres Teams werden? Dann freuen wir uns auf deine Bewerbung!\n\n";
+
+    let einleitung;
+    if (voll) {
+        einleitung =
+            "🔴 **Aktuell sind alle Plätze besetzt!**\n" +
+            "Du kannst dich trotzdem gerne bewerben – wir setzen dich dann auf die **Warteliste**. " +
+            "Sobald wir wieder Platz haben, bekommst du den Job.\n\n" +
+            "Ein Bewerbungsgespräch kannst du jederzeit führen. Eingestellt werden kannst du aber erst, wenn wieder ein Platz frei ist.\n\n";
+    } else if (knapp) {
+        einleitung =
+            "⚠️ **Wir haben aktuell nur noch wenig Kapazität!**\n" +
+            "Bitte schreibe deshalb eine **ausführliche und ehrliche Bewerbung** – nur überzeugende Bewerbungen können wir noch berücksichtigen.\n\n";
+    } else {
+        einleitung = "Du möchtest Teil unseres Teams werden? Dann freuen wir uns auf deine Bewerbung!\n\n";
+    }
 
     return new EmbedBuilder()
-        .setTitle("💎🚕 Bewerbungen – Diamond Taxi")
-        .setColor(knapp ? 0xe67e22 : 0x2ecc71)
+        .setTitle(voll ? "📋 Bewerbungs-Warteliste – Diamond Taxi" : "💎🚕 Bewerbungen – Diamond Taxi")
+        .setColor(voll ? 0xe74c3c : knapp ? 0xe67e22 : 0x2ecc71)
         .setDescription(
             einleitung +
             "**Voraussetzungen:**\n" +
@@ -265,7 +277,18 @@ function bewerbungEmbed(n) {
         )
         .addFields(kapazitaetFeld(n))
         .setImage(logoDa() ? "attachment://logo.png" : null)
-        .setFooter({ text: "Klicke auf „Jetzt bewerben“ und fülle das Formular aus." });
+        .setFooter({ text: voll
+            ? "Klicke auf „Auf die Warteliste bewerben“ und fülle das Formular aus."
+            : "Klicke auf „Jetzt bewerben“ und fülle das Formular aus." });
+}
+
+function bewerbungButton(n) {
+    const voll = n >= K.max;
+    return new ButtonBuilder()
+        .setCustomId("tk_bewerben")
+        .setLabel(voll ? "Auf die Warteliste bewerben" : "Jetzt bewerben")
+        .setEmoji(voll ? "📋" : "📝")
+        .setStyle(voll ? ButtonStyle.Danger : ButtonStyle.Success);
 }
 
 // Panels merken, damit der Tracker live aktualisiert werden kann
@@ -301,7 +324,7 @@ async function aktualisiereKapazitaet(guild, scan = false) {
             try {
                 const kanal = await guild.channels.fetch(p.kanalId);
                 const msg = await kanal.messages.fetch(p.msgId);
-                await msg.edit({ embeds: [bewerbungEmbed(n)] });
+                await msg.edit({ embeds: [bewerbungEmbed(n)], components: [zeile([bewerbungButton(n)])] });
             } catch (error) {
                 panels = panels.filter(x => x !== p);   // Panel gelöscht
             }
@@ -336,13 +359,9 @@ async function sendeSupportPanel(interaction) {
 
 async function sendeBewerbungPanel(interaction) {
 
-    const embed = bewerbungEmbed(mitarbeiterAnzahl(interaction.guild));
-
-    const button = new ButtonBuilder()
-        .setCustomId("tk_bewerben")
-        .setLabel("Jetzt bewerben")
-        .setEmoji("📝")
-        .setStyle(ButtonStyle.Success);
+    const n = mitarbeiterAnzahl(interaction.guild);
+    const embed = bewerbungEmbed(n);
+    const button = bewerbungButton(n);
 
     const gesendet = await interaction.channel.send({ embeds: [embed], components: [zeile([button])], files: logoFiles() });
     panels.push({ kanalId: interaction.channel.id, msgId: gesendet.id, typ: "bewerbung" });
@@ -487,6 +506,22 @@ async function zeigeBewerbungsFormular(interaction) {
         return zeile([input]);
     };
 
+    // Warteliste, wenn alle Plätze besetzt sind (aus dem Cache, damit das Formular sofort aufgeht)
+    if (mitarbeiterAnzahl(guild) >= K.max) {
+        return interaction.showModal(new ModalBuilder()
+            .setCustomId("tk_wl_modal")
+            .setTitle("Bewerbungs-Warteliste")
+            .addComponents(
+                feld("name", "Name (Vor- und Nachname)", TextInputStyle.Short, { max: 50 }),
+                feld("telefon", "Telefonnummer", TextInputStyle.Short, { max: 20 }),
+                feld("aktiv", "Wie oft bist du aktiv?", TextInputStyle.Short, { max: 100, placeholder: "z. B. ca. 15 Stunden pro Woche" }),
+                feld("tagnacht", "Eher tag- oder nachtaktiv?", TextInputStyle.Short, { max: 50, placeholder: "z. B. eher nachtaktiv" }),
+                feld("about", "Deine Bewerbung (3-10 Sätze)", TextInputStyle.Paragraph, {
+                    min: 150, max: 1000, placeholder: "Wer bist du, was machst du gern, warum möchtest du zu uns? Bitte selbst schreiben."
+                })
+            ));
+    }
+
     const modal = new ModalBuilder()
         .setCustomId("tk_bewerbung_modal")
         .setTitle("Bewerbung – Diamond Taxi")
@@ -504,7 +539,7 @@ async function zeigeBewerbungsFormular(interaction) {
 }
 
 
-async function erstelleBewerbung(interaction) {
+async function erstelleBewerbung(interaction, warte) {
 
     await interaction.deferReply({ ephemeral: true });
 
@@ -521,20 +556,22 @@ async function erstelleBewerbung(interaction) {
     const k = KATEGORIEN.bewerbung;
 
     const embed = new EmbedBuilder()
-        .setTitle("📝 Bewerbung")
-        .setColor(k.farbe)
+        .setTitle(warte ? "📋 Bewerbungs-Warteliste" : "📝 Bewerbung")
+        .setColor(warte ? 0xe74c3c : k.farbe)
         .addFields(
             { name: "Bewerber", value: `<@${user.id}>`, inline: true },
             { name: "Name", value: v("name"), inline: true },
             { name: "Telefonnummer", value: v("telefon"), inline: true },
-            { name: "Zeit für ein Gespräch", value: v("zeit") },
+            warte
+                ? { name: "Tag-/Nachtaktiv", value: v("tagnacht") }
+                : { name: "Zeit für ein Gespräch", value: v("zeit") },
             { name: "Aktivität", value: v("aktiv") },
             { name: "Über sich", value: v("about").slice(0, 1024) },
             { name: "Unterlagen", value: `⏳ 0/${BILDER_NOETIG} – Personalausweis und Führerschein fehlen noch` },
             { name: "Betreuer", value: "– noch niemand –", inline: true },
             { name: "Status", value: "🟡 Offen", inline: true }
         )
-        .setFooter({ text: metaText({ typ: "bewerbung", uid: user.id, betreuer: "0", bilder: 0 }) })
+        .setFooter({ text: metaText({ typ: "bewerbung", uid: user.id, betreuer: "0", bilder: 0, warte: warte ? "1" : "0" }) })
         .setTimestamp();
 
     const msg = await kanal.send({
@@ -545,7 +582,24 @@ async function erstelleBewerbung(interaction) {
 
     await msg.pin().catch(() => {});
 
-    await kanal.send(
+    if (warte) {
+        try {
+            const eintragId = await postWartelistenEintrag(guild, user, kanal.id, embed.data.fields);
+            if (eintragId) {
+                await msg.edit({ embeds: [EmbedBuilder.from(embed).setFooter({ text: metaText({ typ: "bewerbung", uid: user.id, betreuer: "0", bilder: 0, warte: eintragId }) })] });
+            }
+        } catch (error) {
+            console.error("Wartelisten-Eintrag fehlgeschlagen:", error.message);
+            syslog.log(guild, "Warteliste: Eintrag konnte nicht gepostet werden", error.message);
+        }
+
+        await kanal.send(
+            `📋 Hallo <@${user.id}>, aktuell sind alle Plätze besetzt – du stehst jetzt auf unserer **Warteliste**. ` +
+            `Sobald ein Platz frei wird, melden wir uns bei dir.\n\n` +
+            `📸 **Bitte sende hier jetzt ein Foto von deinem Personalausweis und von deinem Führerschein.**\n` +
+            `Ich leite die Bilder sicher weiter und lösche sie hier danach wieder.`
+        );
+    } else await kanal.send(
         `👋 Hallo <@${user.id}>, danke für deine Bewerbung!\n\n` +
         `📸 **Bitte sende jetzt hier ein Foto von deinem Personalausweis und von deinem Führerschein** (als Bild, zwei Nachrichten oder zusammen).\n` +
         `Ich leite die Bilder sicher weiter und lösche sie hier danach wieder. Die Leitung meldet sich bei dir.`
@@ -566,6 +620,97 @@ async function erstelleBewerbung(interaction) {
     return interaction.editReply({ content: `✅ Deine Bewerbung wurde gesendet: <#${kanal.id}>\nBitte sende dort noch Fotos von Personalausweis und Führerschein.` });
 }
 
+
+// ---------- Warteliste ----------
+
+async function postWartelistenEintrag(guild, user, ticketKanalId, felder) {
+
+    const id = config.warteliste && config.warteliste.kanal;
+    if (!id) return null;
+
+    const kanal = await guild.channels.fetch(id);
+
+    const behalte = ["Name", "Telefonnummer", "Tag-/Nachtaktiv", "Aktivität", "Über sich"];
+
+    const embed = new EmbedBuilder()
+        .setTitle("📋 Bewerbungs-Warteliste")
+        .setColor(0xe74c3c)
+        .addFields(
+            { name: "Bewerber", value: `<@${user.id}>`, inline: true },
+            { name: "Discord-Name", value: user.username, inline: true },
+            { name: "Discord-ID", value: `\`${user.id}\``, inline: true },
+            ...felder.filter(f => behalte.includes(f.name)).map(f => ({ name: f.name, value: f.value, inline: f.name !== "Über sich" && f.name !== "Aktivität" })),
+            { name: "Unterlagen", value: `⏳ 0/${BILDER_NOETIG} – Personalausweis und Führerschein fehlen noch` },
+            { name: "Ticket", value: `<#${ticketKanalId}>`, inline: true },
+            { name: "Status", value: "🟡 Wartet auf einen freien Platz", inline: true }
+        )
+        .setFooter({ text: `diamond-taxi-warteliste|${user.id}|${ticketKanalId}` })
+        .setTimestamp();
+
+    const msg = await kanal.send({ embeds: [embed], components: [wartelistenButtons(false)] });
+    return msg.id;
+}
+
+function wartelistenButtons(aus) {
+    return zeile([
+        new ButtonBuilder().setCustomId("tk_wlhire").setLabel("Einstellen").setEmoji("✅").setStyle(ButtonStyle.Success).setDisabled(!!aus),
+        new ButtonBuilder().setCustomId("tk_wlinvite").setLabel("Einladen").setEmoji("✉️").setStyle(ButtonStyle.Primary).setDisabled(!!aus)
+    ]);
+}
+
+async function holeWartelistenEintrag(guild, eintragId) {
+    try {
+        const kanal = await guild.channels.fetch(config.warteliste.kanal);
+        return await kanal.messages.fetch(eintragId);
+    } catch (error) {
+        return null;
+    }
+}
+
+// gemeinsame Einstellung (Ticket-Button und Wartelisten-Button)
+async function stelleEin(guild, uid, vonId, aktualisiereTeamliste) {
+
+    await guild.members.fetch().catch(() => {});
+
+    if (mitarbeiterAnzahl(guild) >= K.max) {
+        return { ok: false, fehler: `Alle ${K.max} Plätze sind besetzt – eingestellt werden kann erst, wenn wieder ein Platz frei ist.` };
+    }
+
+    const member = await guild.members.fetch(uid).catch(() => null);
+    if (!member) return { ok: false, fehler: "Der Bewerber ist nicht mehr auf dem Server." };
+
+    if (member.roles.cache.has(config.mitarbeiterRolle)) {
+        return { ok: false, fehler: "Diese Person ist bereits Mitarbeiter." };
+    }
+
+    try {
+        await member.roles.add([config.rollen["Praktikant"], config.mitarbeiterRolle], "Einstellung über Bewerbungs-Ticket");
+    } catch (error) {
+        return { ok: false, fehler: "Rollen konnten nicht vergeben werden: " + error.message };
+    }
+
+    try {
+        await member.send(
+            `🚕💎 Herzlich willkommen bei Diamond Taxi!\n\n` +
+            `Wir freuen uns, dass du dich bei uns beworben hast – du wurdest jetzt herzlich als **Praktikant** angenommen!\n\n` +
+            `Bei Fragen kannst du dich jederzeit an uns wenden.`
+        );
+    } catch (error) {
+        console.error("Willkommens-DM fehlgeschlagen:", error.message);
+    }
+
+    try { await require("./akten.js").legeAn(guild, member, { rang: "Praktikant", grund: "Bewerbung über Ticket", von: vonId }); }
+    catch (error) { console.error("Akte anlegen fehlgeschlagen:", error.message); }
+
+    await require("./probezeit.js").starte(guild, uid, vonId);
+
+    await require("./teamupdate.js").einstellung(guild, uid, "Praktikant", "Einstellung bestanden", vonId);
+
+    try { await aktualisiereTeamliste(guild); }
+    catch (error) { console.error("Teamliste-Update fehlgeschlagen:", error.message); }
+
+    return { ok: true, member };
+}
 
 // Bilder von Personalausweis / Führerschein weiterleiten
 async function handleNachricht(message) {
@@ -600,6 +745,23 @@ async function handleNachricht(message) {
             files: bilder.map(a => ({ attachment: a.url, name: a.name }))
         });
 
+        // Warteliste: Bilder auch im Wartelisten-Eintrag zeigen
+        const metaVorher = info ? parseMeta(info.embeds[0]) : null;
+        if (metaVorher && metaVorher.warte !== "0") {
+            try {
+                const eintrag = await holeWartelistenEintrag(guild, metaVorher.warte);
+                if (eintrag) {
+                    await eintrag.reply({
+                        content: `🪪 Unterlagen von <@${message.author.id}>`,
+                        files: bilder.map(a => ({ attachment: a.url, name: a.name })),
+                        allowedMentions: { parse: [] }
+                    });
+                }
+            } catch (error) {
+                console.error("Wartelisten-Unterlagen fehlgeschlagen:", error.message);
+            }
+        }
+
         const text = message.content;
         await message.delete().catch(() => {});
 
@@ -625,6 +787,18 @@ async function handleNachricht(message) {
             embed.setFooter({ text: metaText(meta) });
 
             await info.edit({ embeds: [embed] });
+
+            if (meta.warte !== "0") {
+                const eintrag = await holeWartelistenEintrag(guild, meta.warte);
+                if (eintrag && eintrag.embeds[0]) {
+                    const e2 = EmbedBuilder.from(eintrag.embeds[0]);
+                    setzeFeld(e2, "Unterlagen",
+                        meta.bilder >= BILDER_NOETIG
+                            ? `✅ ${meta.bilder} Bild(er) erhalten`
+                            : `⏳ ${meta.bilder}/${BILDER_NOETIG} – es fehlt noch ein Bild`);
+                    await eintrag.edit({ embeds: [e2] }).catch(() => {});
+                }
+            }
         }
 
         await message.channel.send(
@@ -753,10 +927,15 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
     }
 
     if (interaction.isModalSubmit() && id === "tk_bewerbung_modal") {
-        return erstelleBewerbung(interaction);
+        return erstelleBewerbung(interaction, false);
     }
 
-    if (!interaction.isButton()) return;
+    if (interaction.isModalSubmit() && id === "tk_wl_modal") {
+        return erstelleBewerbung(interaction, true);
+    }
+
+    // Buttons, Modals (Ablehnen / Bewerbungsgespräch) und die Personenauswahl laufen weiter
+    if (!interaction.isButton() && !interaction.isModalSubmit() && !interaction.isUserSelectMenu()) return;
 
     const topic = parseTopic(interaction.channel?.topic);
 
@@ -791,28 +970,10 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
 
         await interaction.deferUpdate();
 
-        const member = await guild.members.fetch(meta.uid).catch(() => null);
+        const r = await stelleEin(guild, meta.uid, interaction.user.id, aktualisiereTeamliste);
 
-        if (!member) {
-            return interaction.followUp({ content: "❌ Der Bewerber ist nicht mehr auf dem Server.", ephemeral: true });
-        }
-
-        const rolle = config.rollen["Praktikant"];
-
-        try {
-            await member.roles.add([rolle, config.mitarbeiterRolle], "Einstellung über Bewerbungs-Ticket");
-        } catch (error) {
-            return interaction.followUp({ content: "❌ Rollen konnten nicht vergeben werden: " + error.message, ephemeral: true });
-        }
-
-        try {
-            await member.send(
-                `🚕💎 Herzlich willkommen bei Diamond Taxi!\n\n` +
-                `Wir freuen uns, dass du dich bei uns beworben hast – du wurdest jetzt herzlich als **Praktikant** angenommen!\n\n` +
-                `Bei Fragen kannst du dich jederzeit an uns wenden.`
-            );
-        } catch (error) {
-            console.error("Willkommens-DM fehlgeschlagen:", error.message);
+        if (!r.ok) {
+            return interaction.followUp({ content: "❌ " + r.fehler, ephemeral: true });
         }
 
         const embed = EmbedBuilder.from(interaction.message.embeds[0]).setColor(0x2ecc71);
@@ -833,12 +994,82 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
             ]
         });
 
-        await require("./teamupdate.js").einstellung(guild, meta.uid, "Praktikant", "Bewerbung über Ticket", interaction.user.id);
+        // Wartelisten-Eintrag (falls vorhanden) abhaken
+        if (meta.warte && meta.warte !== "0") {
+            const eintrag = await holeWartelistenEintrag(guild, meta.warte);
+            if (eintrag && eintrag.embeds[0]) {
+                const e2 = EmbedBuilder.from(eintrag.embeds[0]).setColor(0x2ecc71);
+                setzeFeld(e2, "Status", `🟢 Eingestellt von <@${interaction.user.id}>`);
+                await eintrag.edit({ embeds: [e2], components: [wartelistenButtons(true)] }).catch(() => {});
+            }
+        }
 
-        try {
-            await aktualisiereTeamliste(guild);
-        } catch (error) {
-            console.error("Teamliste-Update fehlgeschlagen:", error.message);
+        return;
+    }
+
+    // ----- Warteliste: Einstellen / Einladen (Button im Wartelisten-Kanal) -----
+    if (id === "tk_wlhire" || id === "tk_wlinvite") {
+
+        if (!istLeitung(interaction.member)) {
+            return interaction.reply({ content: "❌ Das darf nur die Leitungsebene.", ephemeral: true });
+        }
+
+        const fm = (interaction.message.embeds[0]?.footer?.text || "").split("|");
+        if (fm[0] !== "diamond-taxi-warteliste") return interaction.reply({ content: "❌ Das ist kein Wartelisten-Eintrag.", ephemeral: true });
+
+        const uid = fm[1];
+        const ticketKanal = guild.channels.cache.get(fm[2]);
+
+        await interaction.deferUpdate();
+
+        const embed = EmbedBuilder.from(interaction.message.embeds[0]);
+
+        if (id === "tk_wlinvite") {
+
+            let ok = true;
+            try {
+                const user = await guild.client.users.fetch(uid);
+                await user.send(
+                    "🚕💎 **Diamond Taxi – wir haben einen Platz frei!**\n\n" +
+                    "Hey, wir haben ab sofort einen Platz frei. Komm doch gerne zur Taxizentrale – so erhältst du auch deinen Taxijob! 💎"
+                );
+            } catch (error) {
+                ok = false;
+            }
+
+            setzeFeld(embed, "Status", `✉️ Eingeladen von <@${interaction.user.id}> (<t:${Math.floor(Date.now() / 1000)}:R>)`);
+            await interaction.editReply({ embeds: [embed] });
+
+            if (ticketKanal) await ticketKanal.send(`✉️ <@${uid}> wurde von <@${interaction.user.id}> eingeladen – es ist ein Platz frei.`).catch(() => {});
+
+            return interaction.followUp({
+                content: ok ? "✅ Die Einladung wurde per DM gesendet." : "⚠️ Die DM konnte nicht zugestellt werden (DMs aus?). Bitte melde dich anders bei der Person.",
+                ephemeral: true
+            });
+        }
+
+        const r = await stelleEin(guild, uid, interaction.user.id, aktualisiereTeamliste);
+
+        if (!r.ok) {
+            return interaction.followUp({ content: "❌ " + r.fehler, ephemeral: true });
+        }
+
+        embed.setColor(0x2ecc71);
+        setzeFeld(embed, "Status", `🟢 Eingestellt von <@${interaction.user.id}>`);
+        await interaction.editReply({ embeds: [embed], components: [wartelistenButtons(true)] });
+
+        if (ticketKanal) {
+            await ticketKanal.send({
+                embeds: [new EmbedBuilder().setTitle("🚕💎 Einstellung").setColor(0x2ecc71)
+                    .setDescription(`Herzlich willkommen <@${uid}>!\n\nDu wurdest als **Praktikant** eingestellt.\nEingestellt von <@${interaction.user.id}>.`).setTimestamp()]
+            }).catch(() => {});
+
+            const info = await holeInfoNachricht(ticketKanal);
+            if (info) {
+                const e2 = EmbedBuilder.from(info.embeds[0]).setColor(0x2ecc71);
+                setzeFeld(e2, "Status", `🟢 Eingestellt von <@${interaction.user.id}>`);
+                await info.edit({ embeds: [e2], components: ticketButtons("bewerbung", true) }).catch(() => {});
+            }
         }
 
         return;
@@ -900,6 +1131,16 @@ async function handleKomponente(interaction, aktualisiereTeamliste) {
             const embed = EmbedBuilder.from(info.embeds[0]).setColor(0xe74c3c);
             setzeFeld(embed, "Status", `🔴 Abgelehnt von <@${interaction.user.id}>`);
             await info.edit({ embeds: [embed], components: ticketButtons("bewerbung", "abgelehnt") });
+        }
+
+        const metaR = info ? parseMeta(info.embeds[0]) : null;
+        if (metaR && metaR.warte !== "0") {
+            const eintrag = await holeWartelistenEintrag(guild, metaR.warte);
+            if (eintrag && eintrag.embeds[0]) {
+                const e2 = EmbedBuilder.from(eintrag.embeds[0]).setColor(0x7f8c8d);
+                setzeFeld(e2, "Status", `🔴 Abgelehnt von <@${interaction.user.id}>`);
+                await eintrag.edit({ embeds: [e2], components: [wartelistenButtons(true)] }).catch(() => {});
+            }
         }
 
         return interaction.editReply({ content: "✅ Die Bewerbung wurde abgelehnt." + (dmOk ? "" : "\n⚠️ DM konnte nicht zugestellt werden.") });

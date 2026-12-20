@@ -318,6 +318,22 @@ client.once("ready", async () => {
     gespraechsCheck();
     setInterval(gespraechsCheck, 60 * 1000);
 
+    // Probezeit: jede Minute (Timer, Ablauf, Rolle entfernen, DM)
+    const probezeitCheck = async () => {
+        const guild = client.guilds.cache.get(config.serverId);
+        if (guild) await require("./probezeit.js").tick(guild).catch(e => console.error("Probezeit-Check:", e.message));
+    };
+    setTimeout(probezeitCheck, 15 * 1000);
+    setInterval(probezeitCheck, 60 * 1000);
+
+    // Abmelde-Timer in den Akten: alle 5 Minuten
+    const abmeldeTimer = async () => {
+        const guild = client.guilds.cache.get(config.serverId);
+        if (guild && handleEvents.abmeldeTimerTick) await handleEvents.abmeldeTimerTick(guild);
+    };
+    setTimeout(abmeldeTimer, 30 * 1000);
+    setInterval(abmeldeTimer, 5 * 60 * 1000);
+
 });
 
 

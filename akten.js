@@ -222,6 +222,66 @@ async function statusEintrag(guild, uid, typ, text) {
     });
 }
 
+
+// ---------- Abmeldung mit Live-Timer ----------
+
+function restZeit(sek) {
+    const min = Math.max(0, Math.floor(sek / 60));
+    const t = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60;
+    if (t > 0) return `${t}T ${h}h ${m}min`;
+    if (h > 0) return `${h}h ${m}min`;
+    return `${m}min`;
+}
+
+function abmeldeTimerText(vonUnix, bisUnix, jetztUnix) {
+    if (jetztUnix >= bisUnix) return "✅ Wieder da – die Abmeldung ist beendet";
+    if (jetztUnix < vonUnix) return `⏰ Abmeldung beginnt <t:${vonUnix}:R>`;
+    return `⏰ in ${restZeit(bisUnix - jetztUnix)} wieder da`;
+}
+
+async function abmeldeEintrag(guild, uid, vonUnix, bisUnix, grund) {
+
+    return sicher(guild, "Abmeldung", async () => {
+        const kanal = findeAkte(guild, uid);
+        if (!kanal) return null;
+
+        return post(kanal, "abm", Date.now(), [bisUnix],
+            `Abgemeldet von <t:${vonUnix}:d> bis <t:${bisUnix}:d>.\n**Grund:** ${grund || "–"}`,
+            [{ name: "⏰ Wieder da", value: abmeldeTimerText(vonUnix, bisUnix, Math.floor(Date.now() / 1000)) }]);
+    });
+}
+
+// Timer in der Akte aktualisieren (beendet = true -> "Wieder da")
+async function setzeAbmeldeTimer(guild, uid, bisUnix) {
+
+    return sicher(guild, "Abmelde-Timer", async () => {
+        const kanal = findeAkte(guild, uid);
+        if (!kanal) return false;
+
+        const msgs = await kanal.messages.fetch({ limit: 40 });
+        const jetzt = Math.floor(Date.now() / 1000);
+
+        for (const m of msgs.values()) {
+            const e = parse(m);
+            if (!e || e.typ !== "abm" || String(e.p[0]) !== String(bisUnix)) continue;
+
+            const beschr = e.embed.description || "";
+            const vm = /<t:(\d+):d> bis/.exec(beschr);
+            const von = vm ? Number(vm[1]) : 0;
+
+            const neu = abmeldeTimerText(von, bisUnix, jetzt);
+            const alt = e.embed.fields.find(f => f.name === "⏰ Wieder da")?.value;
+            if (alt === neu) return true;
+
+            const embed = EmbedBuilder.from(e.embed).setFields([{ name: "⏰ Wieder da", value: neu }]);
+            await m.edit({ embeds: [embed] });
+            return true;
+        }
+        return false;
+    });
+}
+
+
 async function schliesse(guild, uid, grund) {
 
     return sicher(guild, "Schließen", async () => {
@@ -1086,7 +1146,7 @@ async function handleEintragModal(interaction) {
 
 
 module.exports = {
-    legeAn, statusEintrag, schliesse, sanktion, sanktionBezahlt, woche, zahlung, pruefeAllesBezahlt,
+    legeAn, statusEintrag, abmeldeEintrag, setzeAbmeldeTimer, schliesse, sanktion, sanktionBezahlt, woche, zahlung, pruefeAllesBezahlt,
     auszahlungBezahlt, wochenOffen, starten, istGestartet, freigeben, selfInfo, eintragBefehl,
     handleKomponente, handleZurueck, findeAkte, handleEintragAuswahl, handleEintragModal,
     _test: { parse, sammle, volleSeiten }

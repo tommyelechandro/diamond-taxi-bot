@@ -11,7 +11,8 @@ module.exports = {
     bürgerRolle: "1577227690988146871",
 
     // Kanäle
-    teamUpdateKanal: "1457892182793916427",
+    teamUpdateKanal: "1457892182793916427",          // Teamliste + Befehle (Einstellung/Beförderung/Degradierung)
+    teamUpdatesAutoKanal: "1457892233461104752",     // hier postet NUR der Bot automatisch (Kündigung, Einstellung per Ticket, Austritt)
     bewerbungsKanal: "1457892159343558738",
     geburtstagsKanal: "1577995228646998097",
     ankuendigungsKanal: "1485668552772948091",
@@ -162,7 +163,7 @@ module.exports = {
         name: "Diamond Casino",
         kanal: "1571204101134487572",                    // hier kommt jeden Einsatztag die Anmelde-Nachricht
         rolle: "1482761223497056369",                   // wird markiert (@Mitarbeiter)
-        tage: [1, 3, 5],                                     // 1 = Montag, 3 = Mittwoch, 5 = Freitag (Samstag/Sonntag kein Casino)
+        tage: [1, 3, 5, 6],                                  // 1 = Montag, 3 = Mittwoch, 5 = Freitag, 6 = Samstag (Sonntag kein Casino)
         startStunde: 20,
         endeStunde: 23,
         vorlaufMinuten: 30,                                  // Nachricht kommt 30 Min. vor Beginn (19:30)
@@ -178,7 +179,13 @@ module.exports = {
 
     auftragsbuch: { kanal: "1457893080463184084", logKanal: "1577564595982434304" },
 
-    abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3 },
+    abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3, langeTage: 14 },   // ab langeTage Tagen: Bestätigung per DM (sonst Kündigung)
+
+    // Probezeit nach der Einstellung
+    probezeit: { kanal: "1490679596126048457", rolle: "1584195561723273276", tage: 3 },
+
+    // Warteliste: bei voller Belegung landen Bewerbungen hier (Einstellen / Einladen)
+    warteliste: { kanal: "1583825570280636467" },
 
 
     zusatzRollen: { "Eventmanagement": "1577227237898453033", "Secretary": "1579401393490370650" },   // Zusatzrollen bei /einstellung und /beförderung
@@ -215,9 +222,9 @@ module.exports = {
         ] },
 
         { key: "abwesend_vom_dienst", emoji: "⏳", name: "Abwesenheit vom Dienst (keine Abmeldung)", stufen: [
-            { betrag: 150000, strikes: 0, text: "nach 3 Tagen" },
-            { betrag: 150000, strikes: 0, text: "nach 6 Tagen, +150.000 $" },
-            { betrag: 0, strikes: 0, text: "nach 10 Tagen", kuendigung: true }
+            { betrag: 0, strikes: 0, text: "nach 3 Tagen: Verwarnung (keine Reaktion nach 2 Tagen = Kündigung)" },
+            { betrag: 250000, strikes: 0, text: "nach wiederholten 3 Tagen (6 Tage)" },
+            { betrag: 0, strikes: 0, text: "nach 7 Tagen", kuendigung: true }
         ] },
 
         { key: "funk", emoji: "📻", name: "Abwesenheit im Funk / Funkpflicht", stufen: [
@@ -241,7 +248,8 @@ module.exports = {
 
         { key: "taser", emoji: "⚡", name: "Taser-Missbrauch", stufen: [
             { betrag: 500000, strikes: 0, text: "Geldstrafe" },
-            { betrag: 1000000, strikes: 1, text: "schwer/wiederholt" }
+            { betrag: 1000000, strikes: 1, text: "schwer/wiederholt" },
+            { betrag: 0, strikes: 2, text: "besonders schwer: bis zu 2 Strikes oder Kündigung" }
         ] },
 
         { key: "kleidung", emoji: "👕", name: "Dienstkleidung", stufen: [

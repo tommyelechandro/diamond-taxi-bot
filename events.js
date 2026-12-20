@@ -863,7 +863,7 @@ async function mitarbeiterVerlassen(member) {
     const rang = Object.keys(config.rollen).find(n => member.roles?.cache?.has(config.rollen[n])) || "unbekannt";
     const name = member.displayName || member.user?.username || uid;
 
-    const bezahlt = await sanktionen.markiereAlleBezahlt(guild, uid);
+    const bezahlt = 0;   // Sanktionen bleiben offen (nicht automatisch bezahlt)
 
     await akten.schliesse(guild, uid, "Hat den Server verlassen (automatische Kündigung)");
 
@@ -898,6 +898,99 @@ async function mitarbeiterVerlassen(member) {
 }
 
 
+// ======================
+// ABMELDUNG ÜBER 2 WOCHEN (Bestätigung per DM)
+// ======================
+async function abmeldungLangBestaetigung(interaction) {
+
+    if (!interaction.isButton()) return;
+
+    const f = (interaction.message.embeds[0]?.footer?.text || "").split("|");
+    if (f[0] !== "diamond-taxi-abm14" || f[1] !== interaction.user.id) {
+        return interaction.reply({ content: "❌ Das ist nicht deine Abmeldung.", ephemeral: true });
+    }
+
+    if (interaction.customId === "abm14_nein") {
+        await interaction.update({
+            embeds: [EmbedBuilder.from(interaction.message.embeds[0]).setColor(0x95a5a6).setTitle("❌ Abmeldung abgelehnt")],
+            components: []
+        });
+        return interaction.followUp("Alles klar, die Abmeldung wurde **nicht** eingetragen. Bitte sende deine Abmeldung mit `/abmeldung` **erneut** – mit einem kürzeren Zeitraum.");
+    }
+
+    // bestätigt -> Kündigung
+    await interaction.update({
+        embeds: [EmbedBuilder.from(interaction.message.embeds[0]).setColor(0xc0392b).setTitle("✅ Bestätigt – Kündigung")],
+        components: []
+    });
+
+    const guild = interaction.client.guilds.cache.get(config.serverId);
+    if (!guild) return interaction.followUp("❌ Server nicht gefunden. Bitte wende dich an die Leitung.");
+
+    const r = await sanktionen.kuendigeAutomatisch(guild, interaction.user.id, aktualisiereTeamliste,
+        "Abmeldung länger als 2 Wochen (vom Mitarbeiter bestätigt)");
+
+    if (!r.ok) {
+        syslog.log(guild, "Abmeldung >2 Wochen: Kündigung fehlgeschlagen", r.fehler);
+        return interaction.followUp("⚠️ Die Kündigung konnte nicht automatisch ausgeführt werden. Die Leitung wurde informiert.");
+    }
+
+    try {
+        const leitungKanal = await guild.channels.fetch(config.berichte.kanal);
+        await leitungKanal.send({
+            content: `<@&${config.leitungRolle}>`,
+            embeds: [new EmbedBuilder().setTitle("🏖️ Kündigung wegen Abmeldung über 2 Wochen").setColor(0xc0392b)
+                .setDescription(`<@${interaction.user.id}> hat eine Abmeldung von mehr als 2 Wochen bestätigt und wurde **automatisch gekündigt**.`).setTimestamp()]
+        });
+    } catch (error) {
+        syslog.log(guild, "Abmeldung >2 Wochen: Leitung nicht informiert", error.message);
+    }
+
+    return interaction.followUp("Schade, dass du uns verlässt. Du wurdest gekündigt. Wir wünschen dir alles Gute! 💎🚕");
+}
+
+
+// ======================
+// ABMELDE-TIMER IN DER AKTE (alle 5 Minuten)
+// ======================
+let aktiveAbmeldungen = new Map();   // uid -> bisUnix
+
+async function abmeldeTimerTick(guild) {
+
+    try {
+        if (!config.abmeldungKanal || config.abmeldungKanal === "HIER_KANAL_ID_EINTRAGEN") return;
+
+        const kanal = await guild.channels.fetch(config.abmeldungKanal);
+        const nachrichten = await kanal.messages.fetch({ limit: 50 });
+
+        const liste = nachrichten.find(msg =>
+            msg.author.id === guild.client.user.id &&
+            msg.embeds[0]?.footer?.text === ABMELDUNG_MARKER
+        );
+
+        const jetzt = Math.floor(Date.now() / 1000);
+        const neu = new Map();
+
+        for (const zeile of (liste?.embeds[0]?.fields[0]?.value || "").split("\n")) {
+            const e = parseAbmeldeZeile(zeile);
+            if (e && e.bisUnix > jetzt) neu.set(e.id, e.bisUnix);
+        }
+
+        for (const [uid, bis] of neu) await akten.setzeAbmeldeTimer(guild, uid, bis);
+
+        // beendete Abmeldungen auf "Wieder da" setzen
+        for (const [uid, bis] of aktiveAbmeldungen) {
+            if (!neu.has(uid)) await akten.setzeAbmeldeTimer(guild, uid, bis);
+        }
+
+        aktiveAbmeldungen = neu;
+
+    } catch (error) {
+        console.error("Abmelde-Timer fehlgeschlagen:", error.message);
+    }
+}
+
+
 const handleInteraction = async (interaction) => {
 
     if (!interaction.isChatInputCommand() && !interaction.isStringSelectMenu() && !interaction.isUserSelectMenu() && !interaction.isButton() && !interaction.isModalSubmit()) return;
@@ -909,7 +1002,9 @@ const handleInteraction = async (interaction) => {
         // ======================
         if (!interaction.isChatInputCommand()) {
 
-            if (interaction.customId.startsWith("sanktion_")) {
+            if (interaction.customId.startsWith("abm14_")) {
+                await abmeldungLangBestaetigung(interaction);
+            } else if (interaction.customId.startsWith("sanktion_")) {
                 await sanktionen.handleKomponente(interaction, aktualisiereTeamliste);
             } else if (interaction.customId.startsWith("fb_")) {
                 await fahrtenbuch.handleKomponente(interaction);
@@ -1166,6 +1261,36 @@ const handleInteraction = async (interaction) => {
 
             await interaction.deferReply({ ephemeral: true });
 
+            // ab 2 Wochen: Bestätigung per DM (bestätigen = Kündigung, ablehnen = Abmeldung neu senden)
+            if (Math.ceil((bisDatum.getTime() - vonDatum.getTime()) / (24 * 3600 * 1000)) >= (config.abmeldung.langeTage || 14)) {
+
+                const vonU = Math.floor(vonDatum.getTime() / 1000);
+                const bisU = Math.floor(bisDatum.getTime() / 1000);
+
+                try {
+                    await interaction.user.send({
+                        embeds: [new EmbedBuilder()
+                            .setTitle("⚠️ Abmeldung über 2 Wochen")
+                            .setColor(0xe67e22)
+                            .setDescription(
+                                `Du hast dich von <t:${vonU}:d> bis <t:${bisU}:d> abgemeldet – das sind **mehr als 2 Wochen**.\n\n` +
+                                `**Bist du wirklich so lange nicht da?**\n` +
+                                `✅ **Ja, bestätigen:** Dann wirst du bei Diamond Taxi **automatisch gekündigt**.\n` +
+                                `❌ **Nein, ablehnen:** Dann sende deine Abmeldung bitte erneut mit einem kürzeren Zeitraum.`)
+                            .addFields({ name: "Grund", value: (grund || "–").slice(0, 1000) })
+                            .setFooter({ text: `diamond-taxi-abm14|${interaction.user.id}|${vonU}|${bisU}` })],
+                        components: [new ActionRowBuilder().addComponents(
+                            new ButtonBuilder().setCustomId("abm14_ja").setLabel("Ja, bestätigen (Kündigung)").setStyle(ButtonStyle.Danger),
+                            new ButtonBuilder().setCustomId("abm14_nein").setLabel("Nein, ablehnen").setStyle(ButtonStyle.Secondary)
+                        )]
+                    });
+                } catch (error) {
+                    return interaction.editReply({ content: "❌ Deine Abmeldung dauert länger als 2 Wochen und muss per DM bestätigt werden – ich konnte dir aber keine DM schicken. Bitte erlaube DMs von diesem Server und sende die Abmeldung erneut." });
+                }
+
+                return interaction.editReply({ content: "📩 Deine Abmeldung dauert länger als 2 Wochen. Ich habe dir eine **private Nachricht** geschickt – bitte bestätige oder lehne dort ab. Erst dann geht es weiter." });
+            }
+
             const eintrag = {
                 id: interaction.user.id,
                 vonUnix: Math.floor(vonDatum.getTime() / 1000),
@@ -1188,8 +1313,7 @@ const handleInteraction = async (interaction) => {
 
             // automatisch in die Personalakte
             try {
-                await akten.statusEintrag(interaction.guild, interaction.user.id, "abm",
-                    `Abgemeldet von <t:${eintrag.vonUnix}:d> bis <t:${eintrag.bisUnix}:d>.\n**Grund:** ${grund || "–"}`);
+                await akten.abmeldeEintrag(interaction.guild, interaction.user.id, eintrag.vonUnix, eintrag.bisUnix, grund);
             } catch (error) {
                 console.error("Abmeldung in Akte fehlgeschlagen:", error.message);
             }
@@ -1431,9 +1555,7 @@ const handleInteraction = async (interaction) => {
 
             await interaction.reply({ embeds: [embed] });
 
-            if (interaction.channelId !== config.teamUpdateKanal) {
-                await require("./teamupdate.js").einstellung(interaction.guild, user.id, rang + (zusatz ? ` + ${zusatz}` : ""), grund, interaction.user.id);
-            }
+            await require("./probezeit.js").starte(interaction.guild, user.id, interaction.user.id);
 
             try {
                 await aktualisiereTeamliste(interaction.guild);
@@ -1592,9 +1714,10 @@ const handleInteraction = async (interaction) => {
 
             await interaction.reply({ embeds: [embed] });
 
-            if (interaction.channelId !== config.teamUpdateKanal) {
-                await require("./teamupdate.js").kuendigung(interaction.guild, user.id, user.displayName, kuendigungRang, grund);
+            if (config.probezeit && config.probezeit.rolle && user.roles.cache.has(config.probezeit.rolle)) {
+                await user.roles.remove(config.probezeit.rolle).catch(() => {});
             }
+            require("./probezeit.js").abbrechen(interaction.guild, user.id).catch(() => {});
 
             try {
                 await aktualisiereTeamliste(interaction.guild);
@@ -1603,8 +1726,6 @@ const handleInteraction = async (interaction) => {
             }
 
             await akten.schliesse(interaction.guild, user.id, grund);
-            await sanktionen.markiereAlleBezahlt(interaction.guild, user.id);
-
             return;
         }
 
@@ -1636,6 +1757,7 @@ const handleInteraction = async (interaction) => {
 
 
 handleInteraction.pruefeGeburtstage = pruefeGeburtstage;
+handleInteraction.abmeldeTimerTick = abmeldeTimerTick;
 handleInteraction.bereinigeAbmeldungen = bereinigeAbmeldungen;
 handleInteraction.posteTagesZitat = posteTagesZitat;
 handleInteraction.posteNachtstunden = posteNachtstunden;

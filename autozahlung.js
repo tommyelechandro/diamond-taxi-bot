@@ -104,15 +104,7 @@ async function laufe(guild, erzwingen = false) {
             if (trips.length || wochen) ergebnis.push({ uid, trips: trips.length, fahrtBonus, wochen });
         }
 
-        // Sanktionen von Gekündigten / Ausgetretenen: werden nicht mehr verfolgt
-        let sanktionenErledigt = 0;
-        try {
-            const u = await sanktionen.holeUebersicht(guild);
-            const ids = [...new Set(u.offen.map(s => s.uid))].filter(id => !mitarbeiterIds.has(id));
-            for (const id of ids) sanktionenErledigt += await sanktionen.markiereAlleBezahlt(guild, id) || 0;
-        } catch (error) {
-            console.error("Auto-Bezahlung Sanktionen fehlgeschlagen:", error.message);
-        }
+        const sanktionenErledigt = 0;   // Sanktionen von Gekündigten bleiben offen
 
         const gesamt = ergebnis.reduce((x, e) => x + e.fahrtBonus + e.wochen, 0);
         const zeilen = ergebnis

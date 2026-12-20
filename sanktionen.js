@@ -424,7 +424,9 @@ async function markiereAlleBezahlt(guild, uid) {
 }
 
 
-async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
+async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste, grundText) {
+
+    const grund = grundText || "Automatische Kündigung (Strike-Limit / schwerer Verstoß)";
 
     const member = await guild.members.fetch(zielId).catch(() => null);
 
@@ -437,23 +439,24 @@ async function kuendigeAutomatisch(guild, zielId, aktualisiereTeamliste) {
         ...Object.values(config.rollen),
         config.mitarbeiterRolle,
         config.leitungRolle,
-        ...Object.values(config.zusatzRollen)
+        ...Object.values(config.zusatzRollen),
+        config.probezeit && config.probezeit.rolle
     ])].filter(id => id !== config["bürgerRolle"] && member.roles.cache.has(id));
 
     try {
         if (ids.length > 0) {
-            await member.roles.remove(ids, "Automatische Kündigung (Strike-Limit / schwerer Verstoß)");
+            await member.roles.remove(ids, grund);
         }
     } catch (error) {
         console.error("Auto-Kündigung: Rollen entfernen fehlgeschlagen:", error.message);
         return { ok: false, fehler: error.message };
     }
 
-    await require("./akten.js").schliesse(guild, zielId, "Automatische Kündigung (Strike-Limit / schwerer Verstoß)");
-    await markiereAlleBezahlt(guild, zielId);
+    await require("./akten.js").schliesse(guild, zielId, grund);
+    require("./probezeit.js").abbrechen(guild, zielId).catch(() => {});
 
     const rangName = Object.keys(config.rollen).find(n => ids.includes(config.rollen[n])) || null;
-    await require("./teamupdate.js").kuendigung(guild, zielId, member.displayName, rangName, "Automatische Kündigung (Strike-Limit bzw. schwerer Verstoß)");
+    await require("./teamupdate.js").kuendigung(guild, zielId, member.displayName, rangName, grundText || "Automatische Kündigung (Strike-Limit bzw. schwerer Verstoß)");
 
     try {
         await aktualisiereTeamliste(guild);
@@ -1018,6 +1021,13 @@ async function holeUebersicht(guild) {
         });
     }
 
+    // Gekündigte / Ausgetretene tauchen in Berichten und der Wochen-Aufrechnung nicht mehr auf.
+    // Ihre Sanktionen bleiben im Kanal offen (werden NICHT automatisch bezahlt).
+    const rolle = guild.roles.cache.get(config.mitarbeiterRolle);
+    if (rolle && rolle.members.size > 0) {
+        ergebnis.offen = ergebnis.offen.filter(s => rolle.members.has(s.uid));
+    }
+
     return ergebnis;
 }
 
@@ -1077,6 +1087,7 @@ async function sendeFristErinnerungen(guild) {
 
 module.exports = {
     markiereAlleBezahlt,
+    kuendigeAutomatisch,
     holeHistorie,
     holeUebersicht,
     sendeFristErinnerungen,
