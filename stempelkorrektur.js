@@ -119,10 +119,6 @@ async function handleKomponente(interaction) {
         const art = ARTEN[a];
         const uid = interaction.values[0];
 
-        if (uid === interaction.user.id) {
-            return interaction.update({ content: "❌ Du kannst die Zeit nicht für dich selbst beantragen.", components: [] });
-        }
-
         const modal = new ModalBuilder()
             .setCustomId(`sk_modal|${a}|${uid}`)
             .setTitle(art.label.slice(0, 45))
@@ -190,7 +186,7 @@ async function erstelleAntrag(interaction, artKey, uid) {
     // DM an alle CEOs
     await guild.members.fetch().catch(() => {});
     const ceoRolle = guild.roles.cache.get(config.rollen["CEO"]);
-    const ceos = ceoRolle ? [...ceoRolle.members.values()].filter(m => !m.user.bot && m.id !== interaction.user.id) : [];
+    const ceos = ceoRolle ? [...ceoRolle.members.values()].filter(m => !m.user.bot) : [];
 
     let zugestellt = 0;
     for (const ceo of ceos) {
@@ -246,10 +242,6 @@ async function entscheide(interaction, genehmigt, logMsgId) {
     if (status !== "0") {
         const wer = logMsg.embeds[0].fields.find(x => x.name === "Status")?.value || "bereits entschieden";
         return interaction.update({ content: `ℹ️ Dieser Antrag wurde schon entschieden.\n${wer}`, components: [] });
-    }
-
-    if (vonId === interaction.user.id) {
-        return interaction.reply({ content: "❌ Du kannst deinen eigenen Antrag nicht entscheiden.", ephemeral: true });
     }
 
     const jetzt = Date.now();
