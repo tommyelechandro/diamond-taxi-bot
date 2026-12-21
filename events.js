@@ -24,6 +24,7 @@ const werbung = require("./werbung.js");
 const monatsbericht = require("./monatsbericht.js");
 const flugschein = require("./flugschein.js");
 const eventmodul = require("./event.js");
+const stempelkorrektur = require("./stempelkorrektur.js");
 
 // Eindeutige Marker im Footer, damit wir alte Bot-Nachrichten wiederfinden
 // und editieren, statt jedes Mal eine neue zu senden.
@@ -1010,6 +1011,8 @@ const handleInteraction = async (interaction) => {
                 await fahrtenbuch.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("ev_")) {
                 await eventmodul.handleKomponente(interaction);
+            } else if (interaction.customId.startsWith("sk_")) {
+                await stempelkorrektur.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("wb_")) {
                 await werbung.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("tk_")) {
@@ -1445,6 +1448,7 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "eventtest") return eventmodul.oeffne(interaction, true);
         if (interaction.commandName === "lose") return eventmodul.loseBefehl(interaction);
         if (interaction.commandName === "flugschein") return flugschein.handleBefehl(interaction);
+        if (interaction.commandName === "stempeluhr") return stempelkorrektur.sendePanel(interaction);
         if (interaction.commandName === "casino") return kooperation.schliesse(interaction);
         if (interaction.commandName === "statistik") return monatsbericht.handleBefehl(interaction, berichtHelfer);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);

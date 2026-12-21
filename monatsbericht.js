@@ -63,6 +63,17 @@ async function stundenProPerson(guild, d, z) {
         minuten[key] = (minuten[key] || 0) + info.arbeitszeitMinuten;
         gesamt += info.arbeitszeitMinuten;
     }
+    try {
+        const korrekturen = await require("./stempelkorrektur.js").minutenImZeitraum(guild, z.von.getTime(), z.bis.getTime());
+        for (const [uid, min] of Object.entries(korrekturen)) {
+            const alt = minuten[uid] || 0;
+            const neu = Math.max(0, alt + min);
+            minuten[uid] = neu;
+            gesamt += neu - alt;
+        }
+    } catch (error) {
+        console.error("Stempeluhr-Korrekturen (Monat):", error.message);
+    }
     return { minuten, gesamt };
 }
 

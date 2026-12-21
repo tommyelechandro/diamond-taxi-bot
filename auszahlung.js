@@ -216,6 +216,17 @@ async function posteAuszahlung(guild, d) {
             person(info.name).minuten += info.arbeitszeitMinuten;
         }
 
+        // genehmigte Stempeluhr-Korrekturen (Antrag mit CEO-Genehmigung) zählen wie normale Stunden
+        try {
+            const korrekturen = await require("./stempelkorrektur.js").minutenImZeitraum(guild, start.getTime(), ende.getTime());
+            for (const [uid, min] of Object.entries(korrekturen)) {
+                const p = personVonId(uid);
+                p.minuten = Math.max(0, p.minuten + min);
+            }
+        } catch (error) {
+            console.error("Stempeluhr-Korrekturen (Auszahlung):", error.message);
+        }
+
         // ----- 1. Stunden-Sonderzahlung (Top 5) -----
         const rangliste = [...personen.values()]
             .filter(p => p.minuten > 0)
@@ -264,22 +275,8 @@ async function posteAuszahlung(guild, d) {
             }
         }
 
-        // ----- 4. Diamond Casino (bestätigte halbe Stunden im Zeitraum) -----
-        try {
-            const casinoModul = require("./kooperation.js");
-            const casino = await casinoModul.berechneCasino(guild, start.getTime(), ende.getTime());
-
-            for (const [uid, n] of Object.entries(casino)) {
-                const p = personVonId(uid);
-                p.casinoBloecke = n;
-                p.casinoBonus = n * config.kooperation.bonusProBlock;
-            }
-        } catch (error) {
-            console.error("Casino-Berechnung fehlgeschlagen:", error.message);
-        }
-
         // ----- Top 5 im Top-Stempeluhr-Kanal + DMs -----
-        const gesamt = p => p.stundenBonus + p.fahrtenBonus + p.nachtBonus + (p.casinoBonus || 0);
+        const gesamt = p => p.stundenBonus + p.fahrtenBonus + p.nachtBonus;
 
         if (topKanal && !topSchon) {
 
@@ -302,7 +299,7 @@ async function posteAuszahlung(guild, d) {
 
             for (const p of rangliste) {
 
-                if (!p.id || p.stundenBonus <= 0) continue;
+                if (!p.id) continue;
 
                 try {
 
@@ -329,8 +326,7 @@ async function posteAuszahlung(guild, d) {
         const summeStunden = empfaenger.reduce((a, p) => a + p.stundenBonus, 0);
         const summeFahrten = empfaenger.reduce((a, p) => a + p.fahrtenBonus, 0);
         const summeNacht = empfaenger.reduce((a, p) => a + p.nachtBonus, 0);
-        const summeCasino = empfaenger.reduce((a, p) => a + (p.casinoBonus || 0), 0);
-        const summeGesamt = summeStunden + summeFahrten + summeNacht + summeCasino;
+        const summeGesamt = summeStunden + summeFahrten + summeNacht;
 
         const embeds = [];
 
@@ -346,7 +342,6 @@ async function posteAuszahlung(guild, d) {
                 { name: "⏱️ Stunden-Sonderzahlungen", value: formatBetrag(summeStunden), inline: true },
                 { name: "🚖 Fahrtenbuch-Bonus", value: formatBetrag(summeFahrten), inline: true },
                 { name: "🌙 Nachtschicht-Zuschläge", value: formatBetrag(summeNacht), inline: true },
-                { name: "💎 Diamond Casino", value: formatBetrag(summeCasino), inline: true },
                 { name: "💰 GESAMT auszuzahlen", value: `**${formatBetrag(summeGesamt)}**` }
             ));
 
@@ -365,10 +360,6 @@ async function posteAuszahlung(guild, d) {
 
             if (p.nachtBonus > 0) {
                 zeilen.push(`🌙 Nachtschicht: ${zeit(p.nachtMinuten)} → **${formatBetrag(p.nachtBonus)}**`);
-            }
-
-            if ((p.casinoBonus || 0) > 0) {
-                zeilen.push(`💎 Diamond Casino: ${p.casinoBloecke} × 30 Min. → **${formatBetrag(p.casinoBonus)}**`);
             }
 
             zeilen.push(`💰 **Gesamt: ${formatBetrag(gesamt(p))}**`);
@@ -431,24 +422,6 @@ async function posteAuszahlung(guild, d) {
             await sonderKanal.send({ embeds: embeds.slice(i, i + 5) });
         }
 
-        // In die Personalakten eintragen (Arbeitszeit + Beträge dieser Woche)
-        try {
-            const akten = require("./akten.js");
-
-            for (const p of personen.values()) {
-                if (!p.id) continue;
-                if (p.minuten <= 0 && gesamt(p) <= 0) continue;
-
-                await akten.woche(guild, p.id, {
-                    ende: ende.getTime(), minuten: p.minuten, platz: p.platz,
-                    stunden: p.stundenBonus, nacht: p.nachtBonus,
-                    fahrtenBonus: p.fahrtenBonus, fahrten: p.fahrten, casino: p.casinoBonus || 0
-                });
-            }
-        } catch (error) {
-            console.error("Akten-Einträge der Auszahlung fehlgeschlagen:", error.message);
-        }
-
         return true;
 
     } catch (error) {
@@ -458,4 +431,4 @@ async function posteAuszahlung(guild, d) {
 }
 
 
-module.exports = { posteAuszahlung, fenster, _test: { fenster, berechneNacht } };
+module.exports = { posteAuszahlung, _test: { fenster, berechneNacht } };

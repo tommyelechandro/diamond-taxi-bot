@@ -181,6 +181,9 @@ module.exports = {
 
     abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3, langeTage: 14 },   // ab langeTage Tagen: Bestätigung per DM (sonst Kündigung)
 
+    // Stempeluhr-Korrektur (Anträge, CEO-Genehmigung)
+    stempelkorrektur: { logKanal: "1584473343824764978", systemLog: "1584472725601132554" },
+
     // Probezeit nach der Einstellung
     probezeit: { kanal: "1490679596126048457", rolle: "1584195561723273276", tage: 3 },
 

@@ -129,6 +129,18 @@ async function posteWochenbericht(guild, d) {
             gesamtMinuten += info.arbeitszeitMinuten;
         }
 
+        try {
+            const korrekturen = await require("./stempelkorrektur.js").minutenImZeitraum(guild, montag.getTime(), Date.now() + 1000);
+            for (const [uid, min] of Object.entries(korrekturen)) {
+                const alt = minutenProMitglied[uid] || 0;
+                const neu = Math.max(0, alt + min);
+                minutenProMitglied[uid] = neu;
+                gesamtMinuten += neu - alt;
+            }
+        } catch (error) {
+            console.error("Stempeluhr-Korrekturen (Wochenbericht):", error.message);
+        }
+
         const aktive = Object.values(minutenProMitglied).filter(min => min >= mindestMinuten).length;
 
         // ----- Fahrten -----

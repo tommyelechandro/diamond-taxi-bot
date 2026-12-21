@@ -398,6 +398,11 @@ module.exports = [
 
 
     new SlashCommandBuilder()
+        .setName("stempeluhr")
+        .setDescription("Stempeluhr-Korrektur")
+        .addSubcommand(s => s.setName("senden").setDescription("Panel für Stunden-/Minuten-Korrekturen senden (Personalleitung, Geschäftsleitung, CEO)")),
+
+    new SlashCommandBuilder()
         .setName("statistik")
         .setDescription("Monatsstatistik + Fahrer des Monats posten (nur Leitungsebene)")
         .addStringOption(o => o.setName("zeitraum").setDescription("Welcher Zeitraum?").addChoices(
