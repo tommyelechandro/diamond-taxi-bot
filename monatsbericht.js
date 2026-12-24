@@ -198,22 +198,6 @@ async function posteStatistik(guild, d, offset = -1, erzwingen = false) {
             if (k) auftraege = `**${(await holeBereich(k, z.von, z.bis)).filter(m => m.author.id === guild.client.user.id).length}** Aufträge eingetragen`;
         } catch (e) { console.error("Statistik Aufträge:", e.message); }
 
-        // Casino
-        let casino = "nicht verfügbar";
-        try {
-            const k = await kanalHolen(guild, config.fahrtenbuch.sonderzahlungKanal);
-            if (k) {
-                let summe = 0, tage = 0;
-                for (const m of await holeBereich(k, z.von, z.bis)) {
-                    const p = (m.embeds[0]?.footer?.text || "").split("|");
-                    if (p[0] !== "diamond-taxi-koop-pay" || !p[2]) continue;
-                    tage++;
-                    for (const e of p[2].split(",")) summe += parseInt(e.split(":")[1], 10) || 0;
-                }
-                casino = `**${tage}** Casino-Einsätze · ${geld(summe)} ausgezahlt`;
-            }
-        } catch (e) { console.error("Statistik Casino:", e.message); }
-
         // Hausverbote + Abmeldungen
         let hv = "–", ab = "–";
         try {
@@ -236,7 +220,6 @@ async function posteStatistik(guild, d, offset = -1, erzwingen = false) {
                 { name: "🚖 Fahrten", value: fahrtenText },
                 { name: "🏁 Top 5 – meiste Fahrten", value: topFahrer },
                 { name: "📦 Aufträge", value: auftraege, inline: true },
-                { name: "🎰 Casino-Kooperation", value: casino, inline: true },
                 { name: "⚖️ Sanktionen", value: sankText },
                 { name: "🚷 Hausverbote", value: hv, inline: true },
                 { name: "🏖️ Abmeldungen", value: ab, inline: true }
