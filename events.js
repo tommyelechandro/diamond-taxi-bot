@@ -17,7 +17,6 @@ const akten = require("./akten.js");
 const kummerkasten = require("./kummerkasten.js");
 const hausverbot = require("./hausverbot.js");
 const ausbilder = require("./ausbilder.js");
-const kooperation = require("./kooperation.js");
 const auftragsbuch = require("./auftragsbuch.js");
 const abmeldearchiv = require("./abmeldearchiv.js");
 const werbung = require("./werbung.js");
@@ -1021,8 +1020,6 @@ const handleInteraction = async (interaction) => {
                 await kummerkasten.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("ab_done")) {
                 await auftragsbuch.handleKomponente(interaction);
-            } else if (interaction.customId.startsWith("ko_")) {
-                await kooperation.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("au_bef")) {
                 await ausbilder.handleKomponente(interaction);
             } else if (interaction.customId.startsWith("ak_es")) {
@@ -1449,7 +1446,6 @@ const handleInteraction = async (interaction) => {
         if (interaction.commandName === "lose") return eventmodul.loseBefehl(interaction);
         if (interaction.commandName === "flugschein") return flugschein.handleBefehl(interaction);
         if (interaction.commandName === "stempeluhr") return stempelkorrektur.sendePanel(interaction);
-        if (interaction.commandName === "casino") return kooperation.schliesse(interaction);
         if (interaction.commandName === "statistik") return monatsbericht.handleBefehl(interaction, berichtHelfer);
         if (interaction.commandName === "kummerkasten") return kummerkasten.senden(interaction);
         if (interaction.commandName === "hausverbot") return hausverbot.ausstellen(interaction);
@@ -1786,7 +1782,6 @@ handleInteraction.handleNachricht = async message => {
     await tickets.handleNachricht(message);
 };
 handleInteraction.ladeFahrtenbuch = fahrtenbuch.lade;
-handleInteraction.kooperationTick = kooperation.tick;
 handleInteraction.werbungCheck = werbung.check;
 handleInteraction.mitarbeiterVerlassen = mitarbeiterVerlassen;
 handleInteraction.aktualisiereAbmeldearchiv = abmeldearchiv.aktualisiere;

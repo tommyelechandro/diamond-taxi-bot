@@ -301,11 +301,6 @@ client.once("ready", async () => {
         if (g && handleEvents.eventTick) handleEvents.eventTick(g);
     }, 60 * 1000);
 
-    // Kooperation (Diamond Casino): alle 5 Sekunden prüfen, damit die Nachricht pünktlich um 19:30 da ist
-    setInterval(() => {
-        if (handleEvents.kooperationTick) handleEvents.kooperationTick(client);
-    }, 5000);
-
 
     // Jede Minute: Erinnerungen für Bewerbungsgespräche (20 Min vorher)
     const gespraechsCheck = async () => {
@@ -317,6 +312,12 @@ client.once("ready", async () => {
 
     gespraechsCheck();
     setInterval(gespraechsCheck, 60 * 1000);
+
+    // Lager: heutige Logs einlesen (damit die Tageszähler stimmen)
+    setTimeout(() => {
+        const g = client.guilds.cache.get(config.serverId);
+        if (g) require("./lager.js").starte(g);
+    }, 20 * 1000);
 
     // Probezeit: jede Minute (Timer, Ablauf, Rolle entfernen, DM)
     const probezeitCheck = async () => {
@@ -380,6 +381,12 @@ client.on(
 
 // Anti-Bot-Kanal + Ausweis-Bilder in Bewerbungs-Tickets
 client.on("messageCreate", async (message) => {
+
+    try {
+        await require("./lager.js").handleNachricht(message);
+    } catch (error) {
+        console.error("Lager-Überwachung fehlgeschlagen:", error.message);
+    }
 
     try {
         await handleEvents.handleNachricht(message);

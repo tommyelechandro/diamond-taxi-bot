@@ -15,6 +15,7 @@ const TAG = 24 * 3600 * 1000;
 
 let eintraege = null;      // { kanalId, msgId, uid, ende, zuletzt }
 let geladen = 0;
+const erledigt = new Set();   // bereits beendete Probezeiten (Nachrichten-IDs)
 
 
 function datumZeit(ms) {
@@ -84,7 +85,7 @@ async function lade(guild) {
         for (const m of msgs.values()) {
             if (m.author.id !== guild.client.user.id) continue;
             const f = (m.embeds[0]?.footer?.text || "").split("|");
-            if (f[0] !== PREFIX || f[3] !== "0") continue;
+            if (f[0] !== PREFIX || f[3] !== "0" || erledigt.has(m.id)) continue;
             neu.push({ kanalId: kanal.id, msgId: m.id, uid: f[1], ende: Number(f[2]), von: f[4] !== "0" ? f[4] : null, start: Number(f[5]) || m.createdTimestamp, zuletzt: 0 });
         }
 
@@ -111,22 +112,26 @@ async function tick(guild) {
 
             if (e.ende <= jetzt) {
 
-                // Rolle entfernen
+                // ZUERST als erledigt merken, damit nichts mehrfach gesendet wird (auch wenn ein Schritt unten fehlschlägt)
+                erledigt.add(e.msgId);
+                eintraege = eintraege.filter(x => x !== e);
+
                 const member = await guild.members.fetch(e.uid).catch(() => null);
-                if (member && P.rolle && member.roles.cache.has(P.rolle)) {
+                const hatteRolle = !!(member && P.rolle && member.roles.cache.has(P.rolle));
+
+                if (hatteRolle) {
                     await member.roles.remove(P.rolle, "Probezeit beendet").catch(error =>
                         console.error("Probezeit-Rolle entfernen fehlgeschlagen:", error.message));
-                }
 
-                if (member) {
+                    // DM nur einmal: nur wenn die Probezeit-Rolle wirklich noch da war
                     await member.send(
                         "🕐 **Deine Probezeit bei Diamond Taxi ist vorbei!**\n" +
                         "Du bist jetzt kein Praktikant mehr in der Probezeit. Bei Fragen wende dich gern an die Leitung. 💎🚕"
                     ).catch(() => {});
                 }
 
-                await msg.edit({ embeds: [baueEmbed(e.uid, e.von, e.start, e.ende, true)] });
-                eintraege = eintraege.filter(x => x !== e);
+                await msg.edit({ embeds: [baueEmbed(e.uid, e.von, e.start, e.ende, true)] }).catch(error =>
+                    console.error("Probezeit-Eintrag konnte nicht beendet werden:", error.message));
                 continue;
             }
 
