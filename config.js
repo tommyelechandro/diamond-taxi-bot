@@ -158,28 +158,17 @@ module.exports = {
 
     ausbilder: { kanal: "1575449868179349554" },         // Ausbilder-Zuteilungsliste
 
-    // Diamond-Casino-Kooperation (Zeiten in deutscher Zeit)
-    kooperation: {
-        name: "Diamond Casino",
-        kanal: "1571204101134487572",                    // hier kommt jeden Einsatztag die Anmelde-Nachricht
-        rolle: "1482761223497056369",                   // wird markiert (@Mitarbeiter)
-        tage: [1, 3, 5, 6],                                  // 1 = Montag, 3 = Mittwoch, 5 = Freitag, 6 = Samstag (Sonntag kein Casino)
-        startStunde: 20,
-        endeStunde: 23,
-        vorlaufMinuten: 30,                                  // Nachricht kommt 30 Min. vor Beginn (19:30)
-        bonusProBlock: 10000,                                // pro bestätigter halber Stunde
-        bestaetigungMinuten: 10,                             // so lange hat man Zeit, "bin noch da" zu bestätigen
-        deckungBisStunde: 22,                                // bis hier muss immer jemand eingetragen sein
-        plaetze: [
-            { key: "L", name: "Limousine", emoji: "🎩" },
-            { key: "T1", name: "Taxi 1", emoji: "🚕" },
-            { key: "T2", name: "Taxi 2", emoji: "🚕" }
-        ]
-    },
 
     auftragsbuch: { kanal: "1457893080463184084", logKanal: "1577564595982434304" },
 
     abmeldung: { archivKanal: "1577564898689421403", schonfristTage: 3, langeTage: 14 },   // ab langeTage Tagen: Bestätigung per DM (sonst Kündigung)
+
+    // Lager-Überwachung (Webhook-Logs), Limits pro Person und Tag
+    lager: {
+        kanal: "1491882951120519238",
+        alarmKanal: "1491882951120519238",     // hier wird die Leitungsebene markiert (anderen Kanal eintragen, wenn gewünscht)
+        limits: { box: 5, repair: 2, medi: 2, sonst: 2 }      // pro Person und Tag; sonst = jedes andere Item (z. B. Angel)
+    },
 
     // Stempeluhr-Korrektur (Anträge, CEO-Genehmigung)
     stempelkorrektur: { logKanal: "1584473343824764978", systemLog: "1584472725601132554" },

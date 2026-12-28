@@ -74,8 +74,8 @@ function klasse(itemName) {
     const n = itemName.toLowerCase().replace(/[\s_\-]/g, "");
 
     if (n.endsWith("box")) return { key: "box", name: "Essensboxen", limit: L.limits.box };
-    if (n.includes("repairkit")) return { key: "repair", name: "Repairkits", limit: L.limits.repair };
-    if (n.includes("medikit")) return { key: "medi", name: "Medikits", limit: L.limits.medi };
+    if (n.includes("repair") || n.includes("reparatur")) return { key: "repair", name: "Repairkits", limit: L.limits.repair };
+    if (n.includes("medikit") || n.includes("medkit") || n.includes("medizinkit") || n.includes("verbandskasten")) return { key: "medi", name: "Medikits", limit: L.limits.medi };
 
     return { key: "item:" + n, name: itemName, limit: L.limits.sonst };
 }
@@ -99,7 +99,8 @@ function findeMitglied(guild, name) {
 
 
 function leitungPing() {
-    return config.leitungRolle ? `<@&${config.leitungRolle}>` : "";
+    const ids = [...new Set([...(config.leitungsebene || []), config.leitungRolle].filter(Boolean))];
+    return ids.map(id => `<@&${id}>`).join(" ");
 }
 
 
